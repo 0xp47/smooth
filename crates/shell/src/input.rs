@@ -1782,7 +1782,7 @@ impl App {
     }
     /// An action started from the keyboard happens on the open panel (or sheet).
     pub fn keyboard(&self) -> At {
-        let p = self.shown.panel.as_ref().or_else(|| (!self.sheet_minimized).then(|| self.shown.sheet.as_ref()).flatten());
+        let p = self.shown.panel.as_ref().or_else(|| (!self.sheet_minimized).then_some(self.shown.sheet.as_ref()).flatten());
         let monitor = p.map_or(self.st.monitor, |p| p.monitor);
         let slot = if self.shown.panel.is_none() && !self.sheet_minimized && self.shown.sheet.is_some() { Slot::Window } else { Slot::Pop };
         let r = self.screens.iter().find(|s| s.m.id == monitor).map(|s| s.anchor(&self.st)).unwrap_or_default();
