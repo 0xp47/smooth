@@ -733,7 +733,7 @@ pub fn parse_recycle_header(bytes: &[u8]) -> Option<(u64, i64, String)> {
         1 if bytes.len() >= 544 => &bytes[24..544],
         _ => return None,
     };
-    let u16s: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&w| w != 0).collect();
+    let u16s: Vec<u16> = raw.as_chunks::<2>().0.iter().copied().map(u16::from_le_bytes).take_while(|&w| w != 0).collect();
     let path = String::from_utf16(&u16s).ok()?;
     is_safe_delete_path(&path).then_some((size, unix_utc, norm_path(&path)))
 }

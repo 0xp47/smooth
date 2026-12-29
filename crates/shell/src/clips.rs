@@ -511,7 +511,9 @@ impl App {
         self.drop_shot();
         let link = self.link.clone();
         util::thread("edit", move || match vault::lend(&path) {
-            Ok(exported) => apps::draw_on(&exported),
+            Ok(exported) => {
+                let _ = apps::draw_on(&exported);
+            }
             Err(_) => link.send(crate::jobs::Msg::StashVaultFailed),
         });
     }
