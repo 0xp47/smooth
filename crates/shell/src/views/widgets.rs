@@ -410,6 +410,7 @@ const DESK_LIMIT: f32 = 26.0;
 const DESK_LINE: f32 = 15.0;
 const GAP: f32 = 10.0;
 const HEAD: f32 = 30.0;
+#[cfg(test)]
 const LIMIT: f32 = 44.0;
 const LINE: f32 = 20.0;
 /// Two limits side by side.
