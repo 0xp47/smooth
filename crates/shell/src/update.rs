@@ -118,7 +118,7 @@ fn make_room(old: &Path, time: Duration) {
         std::thread::sleep(Duration::from_millis(200));
     }
 }
-/// What a program answers to the fork-specific `--update-identity`, if it does so within a moment.
+/// What a program answers to the release-channel `--update-identity`, if it does so within a moment.
 fn says(exe: &Path) -> Option<String> {
     let mut p = Command::new(exe).arg("--update-identity").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).spawn().ok()?;
     // Whoever looks for viruses wants to see a new program first, and may take a while.

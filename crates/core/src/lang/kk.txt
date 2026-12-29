@@ -1110,4 +1110,4 @@ Delete completed = Жою аяқталды
 Clipboard history unavailable = Алмасу буферінің тарихы қолжетімсіз
 Existing history was preserved. Windows could not open or protect clipboard history. = Бұрынғы тарих сақталды. Windows алмасу буферінің тарихын аша немесе қорғай алмады.
 Existing history was preserved. Windows could not open it. = Бұрынғы тарих сақталды. Windows оны аша алмады.
-No compatible fork release found = Форктың үйлесімді шығарылымы табылмады
+No compatible release found = Үйлесімді шығарылым табылмады

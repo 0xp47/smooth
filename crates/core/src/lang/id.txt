@@ -1108,4 +1108,4 @@ Delete completed = Penghapusan selesai
 Clipboard history unavailable = Riwayat papan klip tidak tersedia
 Existing history was preserved. Windows could not open or protect clipboard history. = Riwayat yang ada tetap disimpan. Windows tidak dapat membuka atau melindungi riwayat papan klip.
 Existing history was preserved. Windows could not open it. = Riwayat yang ada tetap disimpan. Windows tidak dapat membukanya.
-No compatible fork release found = Tidak ditemukan rilis fork yang kompatibel
+No compatible release found = Tidak ditemukan rilis yang kompatibel

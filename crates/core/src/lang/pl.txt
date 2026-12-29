@@ -1104,4 +1104,4 @@ Delete completed = Usuwanie zakończone
 Clipboard history unavailable = Historia schowka niedostępna
 Existing history was preserved. Windows could not open or protect clipboard history. = Zachowano dotychczasową historię. Windows nie mógł otworzyć ani zabezpieczyć historii schowka.
 Existing history was preserved. Windows could not open it. = Zachowano dotychczasową historię. Windows nie mógł jej otworzyć.
-No compatible fork release found = Nie znaleziono zgodnego wydania forka
+No compatible release found = Nie znaleziono zgodnego wydania

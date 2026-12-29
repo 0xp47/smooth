@@ -1108,4 +1108,4 @@ Delete completed = 削除が完了しました
 Clipboard history unavailable = クリップボード履歴を利用できません
 Existing history was preserved. Windows could not open or protect clipboard history. = 既存の履歴は保持されました。Windows がクリップボード履歴を開くか保護することができませんでした。
 Existing history was preserved. Windows could not open it. = 既存の履歴は保持されました。Windows が履歴を開けませんでした。
-No compatible fork release found = 互換性のあるフォークのリリースが見つかりません
+No compatible release found = 互換性のあるリリースが見つかりません

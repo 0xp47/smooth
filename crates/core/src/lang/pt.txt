@@ -1109,4 +1109,4 @@ Delete completed = Eliminação concluída
 Clipboard history unavailable = Histórico da área de transferência indisponível
 Existing history was preserved. Windows could not open or protect clipboard history. = O histórico existente foi preservado. O Windows não conseguiu abrir ou proteger o histórico da área de transferência.
 Existing history was preserved. Windows could not open it. = O histórico existente foi preservado. O Windows não conseguiu abri-lo.
-No compatible fork release found = Nenhuma versão compatível do fork foi encontrada
+No compatible release found = Nenhuma versão compatível foi encontrada

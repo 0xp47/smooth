@@ -1110,4 +1110,4 @@ Delete completed = Đã xóa xong
 Clipboard history unavailable = Không thể sử dụng lịch sử bảng nhớ tạm
 Existing history was preserved. Windows could not open or protect clipboard history. = Lịch sử hiện có đã được giữ lại. Windows không thể mở hoặc bảo vệ lịch sử bảng nhớ tạm.
 Existing history was preserved. Windows could not open it. = Lịch sử hiện có đã được giữ lại. Windows không thể mở lịch sử đó.
-No compatible fork release found = Không tìm thấy bản phát hành tương thích của fork
+No compatible release found = Không tìm thấy bản phát hành tương thích

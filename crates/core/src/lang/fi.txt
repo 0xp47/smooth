@@ -1110,4 +1110,4 @@ Delete completed = Poistaminen valmis
 Clipboard history unavailable = Leikepöydän historia ei ole käytettävissä
 Existing history was preserved. Windows could not open or protect clipboard history. = Nykyinen historia säilytettiin. Windows ei voinut avata tai suojata leikepöydän historiaa.
 Existing history was preserved. Windows could not open it. = Nykyinen historia säilytettiin. Windows ei voinut avata sitä.
-No compatible fork release found = Haarasta ei löytynyt yhteensopivaa julkaisua
+No compatible release found = Yhteensopivaa julkaisua ei löytynyt

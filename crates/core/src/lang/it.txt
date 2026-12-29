@@ -1104,4 +1104,4 @@ Delete completed = Eliminazione completata
 Clipboard history unavailable = Cronologia degli appunti non disponibile
 Existing history was preserved. Windows could not open or protect clipboard history. = La cronologia esistente è stata conservata. Windows non ha potuto aprire o proteggere la cronologia degli appunti.
 Existing history was preserved. Windows could not open it. = La cronologia esistente è stata conservata. Windows non ha potuto aprirla.
-No compatible fork release found = Nessuna versione compatibile del fork trovata
+No compatible release found = Nessuna versione compatibile trovata

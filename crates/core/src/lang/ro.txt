@@ -1107,4 +1107,4 @@ Delete completed = Ștergere finalizată
 Clipboard history unavailable = Istoricul clipboardului nu este disponibil
 Existing history was preserved. Windows could not open or protect clipboard history. = Istoricul existent a fost păstrat. Windows nu a putut deschide sau proteja istoricul clipboardului.
 Existing history was preserved. Windows could not open it. = Istoricul existent a fost păstrat. Windows nu l-a putut deschide.
-No compatible fork release found = Nu s-a găsit nicio versiune compatibilă a forkului
+No compatible release found = Nu s-a găsit nicio versiune compatibilă

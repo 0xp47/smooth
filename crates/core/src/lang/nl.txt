@@ -1110,4 +1110,4 @@ Delete completed = Verwijderen voltooid
 Clipboard history unavailable = Klembordgeschiedenis niet beschikbaar
 Existing history was preserved. Windows could not open or protect clipboard history. = De bestaande geschiedenis is behouden. Windows kon de klembordgeschiedenis niet openen of beveiligen.
 Existing history was preserved. Windows could not open it. = De bestaande geschiedenis is behouden. Windows kon deze niet openen.
-No compatible fork release found = Geen compatibele versie van de fork gevonden
+No compatible release found = Geen compatibele versie gevonden

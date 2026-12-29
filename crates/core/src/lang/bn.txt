@@ -1108,4 +1108,4 @@ Delete completed = মুছে ফেলা সম্পন্ন হয়ে�
 Clipboard history unavailable = ক্লিপবোর্ডের ইতিহাস পাওয়া যাচ্ছে না
 Existing history was preserved. Windows could not open or protect clipboard history. = বিদ্যমান ইতিহাস সংরক্ষিত আছে। Windows ক্লিপবোর্ডের ইতিহাস খুলতে বা সুরক্ষিত করতে পারেনি।
 Existing history was preserved. Windows could not open it. = বিদ্যমান ইতিহাস সংরক্ষিত আছে। Windows সেটি খুলতে পারেনি।
-No compatible fork release found = ফর্কের কোনো সামঞ্জস্যপূর্ণ সংস্করণ পাওয়া যায়নি
+No compatible release found = কোনো সামঞ্জস্যপূর্ণ সংস্করণ পাওয়া যায়নি

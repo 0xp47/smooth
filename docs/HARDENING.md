@@ -1,12 +1,12 @@
-# Fork hardening: Windows acceptance checks
+# Smooth hardening: Windows acceptance checks
 
 The six hardening changes should be verified in a disposable Windows 11 profile before publishing a new tagged release. Do not run destructive tests on real files or use real API keys. Keep the previous executable and configuration available; start the candidate with `--try` for initial smoke testing.
 
 ## Update channel
 
-- Run `smooth.exe --version` and `smooth.exe --update-identity`; the latter must return `0xp47/smooth` and the announced version.
-- Confirm About names the fork channel and no upstream release can be installed. A fork release and binary must match the exact tag, architecture, digest, and identity.
-- Verify update rollback using isolated test files. Existing upstream-linked installs require a one-time verified manual replacement; do not accept their proposed upstream updates.
+- Run `smooth.exe --version` and `smooth.exe --update-identity`; the latter must return `fursonek/smooth` and the announced version.
+- Confirm the updater uses official releases only. A release and candidate binary must match the exact tag, architecture, digest, and identity.
+- Verify update rollback using isolated test files. Existing official versions must still be able to update to the new candidate.
 
 ## File safety and Explorer
 

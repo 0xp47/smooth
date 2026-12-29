@@ -770,10 +770,10 @@ mod tests {
     #[test]
     fn breadcrumbs_and_parents_cover_drives_and_wsl() {
         let d = [drive("C", "Local Disk")];
-        let b = breadcrumbs(&Location::Path(r"C:\Users\0xp47\Desktop\".into()), &d);
+        let b = breadcrumbs(&Location::Path(r"C:\Users\sample-user\Desktop\".into()), &d);
         let labels: Vec<&str> = b.iter().map(|x| x.label.as_str()).collect();
-        assert_eq!(labels, ["This PC", "Local Disk (C:)", "Users", "0xp47", "Desktop"]);
-        assert_eq!(parent_of(&Location::Path(r"C:\Users\0xp47".into())), Some(Location::Path(r"C:\Users".into())));
+        assert_eq!(labels, ["This PC", "Local Disk (C:)", "Users", "sample-user", "Desktop"]);
+        assert_eq!(parent_of(&Location::Path(r"C:\Users\sample-user".into())), Some(Location::Path(r"C:\Users".into())));
         assert_eq!(parent_of(&Location::Path(r"C:\Users".into())), Some(Location::Path(r"C:\".into())));
         assert_eq!(parent_of(&Location::Path(r"C:\".into())), Some(Location::ThisPc));
         assert_eq!(parent_of(&Location::ThisPc), Some(Location::Home));
@@ -869,7 +869,10 @@ mod tests {
 
     #[test]
     fn explorer_urls_decode_into_locations() {
-        assert_eq!(location_from_explorer_url("file:///C:/Users/0xp47/Desktop/nimji%20extension", "nimji extension"), Some(Location::Path(r"C:\Users\0xp47\Desktop\nimji extension".into())));
+        assert_eq!(
+            location_from_explorer_url("file:///C:/Users/sample-user/Desktop/nimji%20extension", "nimji extension"),
+            Some(Location::Path(r"C:\Users\sample-user\Desktop\nimji extension".into()))
+        );
         assert_eq!(location_from_explorer_url("file://wsl.localhost/Ubuntu/home", "home"), Some(Location::Path(r"\\wsl.localhost\Ubuntu\home".into())));
         assert_eq!(location_from_explorer_url("", "Recycle Bin"), Some(Location::RecycleBin));
         assert_eq!(location_from_explorer_url("", "This PC"), Some(Location::ThisPc));

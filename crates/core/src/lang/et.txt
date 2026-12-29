@@ -1109,4 +1109,4 @@ Delete completed = Kustutamine lõpetatud
 Clipboard history unavailable = Lõikelaua ajalugu pole saadaval
 Existing history was preserved. Windows could not open or protect clipboard history. = Olemasolev ajalugu säilitati. Windows ei saanud lõikelaua ajalugu avada või kaitsta.
 Existing history was preserved. Windows could not open it. = Olemasolev ajalugu säilitati. Windows ei saanud seda avada.
-No compatible fork release found = Haru ühilduvat väljalaset ei leitud
+No compatible release found = Ühilduvat väljalaset ei leitud

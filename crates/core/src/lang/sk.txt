@@ -1111,4 +1111,4 @@ Delete completed = Odstránenie dokončené
 Clipboard history unavailable = História schránky nie je dostupná
 Existing history was preserved. Windows could not open or protect clipboard history. = Existujúca história bola zachovaná. Windows nemohol históriu schránky otvoriť alebo zabezpečiť.
 Existing history was preserved. Windows could not open it. = Existujúca história bola zachovaná. Windows ju nemohol otvoriť.
-No compatible fork release found = Nenašla sa kompatibilná verzia forku
+No compatible release found = Nenašla sa kompatibilná verzia

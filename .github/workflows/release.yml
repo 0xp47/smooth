@@ -12,12 +12,12 @@ concurrency:
 
 env:
   TAG: ${{ github.ref_name }}
-  FORK_REPO: 0xp47/smooth
+  RELEASE_REPO: fursonek/smooth
 
 jobs:
   # Everything that runs code of others, such as the build scripts of libraries, happens here and may only read.
   build:
-    if: github.repository == '0xp47/smooth'
+    if: github.repository == 'fursonek/smooth'
     strategy:
       matrix:
         include:
@@ -45,10 +45,10 @@ jobs:
       - run: rustup update stable --no-self-update && rustup default stable
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked -p smooth-shell
-      - name: It identifies this version and fork
+      - name: It identifies this version and release channel
         run: |
           test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${TAG#v}"
-          test "$(target/release/smooth.exe --update-identity | tr -d '\r')" = "$FORK_REPO ${TAG#v}"
+          test "$(target/release/smooth.exe --update-identity | tr -d '\r')" = "$RELEASE_REPO ${TAG#v}"
       - name: It starts on a fresh Windows, without the Visual C++ runtime
         run: "! grep -aqi vcruntime140 target/release/smooth.exe"
       - run: mkdir out && cp target/release/smooth.exe "out/$FILE" && cd out && sha256sum -t "$FILE" > "$FILE.sha256"
@@ -64,7 +64,7 @@ jobs:
 
   # Only this may write, and it runs nothing but the steps below.
   publish:
-    if: github.repository == '0xp47/smooth'
+    if: github.repository == 'fursonek/smooth'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -97,8 +97,8 @@ jobs:
       # On a rerun add only missing architectures; never replace an already-published executable.
       - id: release
         run: |
-          if gh release view "$TAG" --repo "$FORK_REPO" > /dev/null 2>&1; then
-            gh api "repos/$FORK_REPO/releases/tags/$TAG" > out/existing.json
+          if gh release view "$TAG" --repo "$RELEASE_REPO" > /dev/null 2>&1; then
+            gh api "repos/$RELEASE_REPO/releases/tags/$TAG" > out/existing.json
             jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false and .prerelease == false' out/existing.json >/dev/null
             : > out/published-sums.txt
             pending=()
@@ -121,7 +121,7 @@ jobs:
               printf '%s  %s\n' "$sum" "$file" >> out/published-sums.txt
             done
             if (( ${#pending[@]} )); then
-              gh release upload "$TAG" --repo "$FORK_REPO" "${pending[@]}"
+              gh release upload "$TAG" --repo "$RELEASE_REPO" "${pending[@]}"
             fi
             # Only the checksum manifest may be refreshed to include a newly added architecture.
             cp out/published-sums.txt out/SHA256SUMS.txt
@@ -130,10 +130,10 @@ jobs:
             if [[ "$manifest" != "$expected" ]]; then
               args=()
               [[ -z "$manifest" ]] || args+=(--clobber)
-              gh release upload "$TAG" --repo "$FORK_REPO" out/SHA256SUMS.txt "${args[@]}"
+              gh release upload "$TAG" --repo "$RELEASE_REPO" out/SHA256SUMS.txt "${args[@]}"
             fi
           else
-            gh release create "$TAG" --repo "$FORK_REPO" out/smooth*.exe out/SHA256SUMS.txt --verify-tag --title "Smooth fork ${TAG#v}" --notes-file out/notes.md
+            gh release create "$TAG" --repo "$RELEASE_REPO" out/smooth*.exe out/SHA256SUMS.txt --verify-tag --title "Smooth ${TAG#v}" --notes-file out/notes.md
             echo new=true >> "$GITHUB_OUTPUT"
           fi
       # The version is out by now, so a Discord that does not answer must not make this look like a failure.

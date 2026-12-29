@@ -3,11 +3,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
 
-/// The fork is its own update channel. Never fall back to the upstream repository.
-pub const REPO: &str = "0xp47/smooth";
-pub const LATEST_API: &str = "https://api.github.com/repos/0xp47/smooth/releases/latest";
-/// Kept apart from upstream's update.json (notification/rollback state).
-pub const MEMORY_FILE: &str = "update-0xp47.json";
+/// Where official releases come from. Never follow another repository.
+pub const REPO: &str = "fursonek/smooth";
+pub const LATEST_API: &str = "https://api.github.com/repos/fursonek/smooth/releases/latest";
+/// The existing notification and rollback state file.
+pub const MEMORY_FILE: &str = "update.json";
 /// The file of a release that is the program, for this processor. Older copies know the first name only.
 const FILE: &str = if cfg!(target_arch = "aarch64") { "smooth-arm64.exe" } else { "smooth.exe" };
 /// Nothing this program has a reason to be bigger than.
@@ -64,14 +64,14 @@ impl Release {
             && (1..=LARGEST).contains(&self.size)
     }
 
-    /// What the checked executable must report before a fork update replaces anything.
+    /// What the checked executable must report before an update replaces anything.
     pub fn matches_identity(&self, output: &str) -> bool {
         output == identity(self.version)
     }
 }
 
-/// Unlike --version, this identity includes the release channel. Old upstream
-/// binaries have no such identity and must not replace this fork.
+/// Unlike --version, this identity includes the release channel. Future official
+/// releases report it, preventing accidental cross-channel replacement.
 pub fn identity(version: Version) -> String {
     format!("{REPO} {version}")
 }
@@ -149,7 +149,7 @@ fn plain(s: &str) -> String {
     out.replace("**", "").replace('`', "").trim().chars().take(400).collect()
 }
 
-/// Kept in the fork-specific update memory file.
+/// Kept in the update memory file.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Memory {
@@ -240,25 +240,25 @@ mod tests {
         assert_eq!(answer(|v| v["assets"][0]["digest"] = Value::Null), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = "sha256:12".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["size"] = (1u64 << 40).into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = format!("https://github.com/0xp47/smooth-shell/releases/download/v0.3.0/{FILE}").into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = format!("https://github.com/fursonek/smooth-shell/releases/download/v0.3.0/{FILE}").into()), None);
         assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = format!("http://github.com/{REPO}/releases/download/v0.3.0/{FILE}").into()), None);
         assert_eq!(read(r#"{"message": "Not Found"}"#), None);
     }
     #[test]
-    fn fork_release_cannot_be_swapped_for_upstream() {
-        let upstream = "fursonek/smooth";
+    fn official_release_cannot_be_swapped_for_another_repository() {
+        let other_repo = "0xp47/smooth";
         assert_eq!(
             answer(|v| {
-                v["html_url"] = format!("https://github.com/{upstream}/releases/tag/v0.3.0").into();
-                v["assets"][0]["url"] = format!("https://api.github.com/repos/{upstream}/releases/assets/1").into();
-                v["assets"][0]["browser_download_url"] = format!("https://github.com/{upstream}/releases/download/v0.3.0/{FILE}").into();
+                v["html_url"] = format!("https://github.com/{other_repo}/releases/tag/v0.3.0").into();
+                v["assets"][0]["url"] = format!("https://api.github.com/repos/{other_repo}/releases/assets/1").into();
+                v["assets"][0]["browser_download_url"] = format!("https://github.com/{other_repo}/releases/download/v0.3.0/{FILE}").into();
             }),
             None
         );
         // Reject the wrong origin even if only one of the three addresses differs.
-        assert_eq!(answer(|v| v["html_url"] = format!("https://github.com/{upstream}/releases/tag/v0.3.0").into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["url"] = format!("https://api.github.com/repos/{upstream}/releases/assets/1").into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = format!("https://github.com/{upstream}/releases/download/v0.3.0/{FILE}").into()), None);
+        assert_eq!(answer(|v| v["html_url"] = format!("https://github.com/{other_repo}/releases/tag/v0.3.0").into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["url"] = format!("https://api.github.com/repos/{other_repo}/releases/assets/1").into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = format!("https://github.com/{other_repo}/releases/download/v0.3.0/{FILE}").into()), None);
     }
     #[test]
     fn exact_tag_and_asset_identity_are_required() {
@@ -279,11 +279,11 @@ mod tests {
         );
         assert_eq!(answer(|v| v["assets"][0]["size"] = 0.into()), None);
         let r = answer(|_| {}).unwrap();
-        assert!(r.matches_identity("0xp47/smooth 0.3.0"));
-        assert!(!r.matches_identity("fursonek/smooth 0.3.0"));
+        assert!(r.matches_identity("fursonek/smooth 0.3.0"));
+        assert!(!r.matches_identity("0xp47/smooth 0.3.0"));
         assert!(!r.matches_identity("Smooth 0.3.0"));
-        assert!(!r.matches_identity("0xp47/smooth 0.3.1"));
-        assert_ne!(MEMORY_FILE, "update.json");
+        assert!(!r.matches_identity("fursonek/smooth 0.3.1"));
+        assert_eq!(MEMORY_FILE, "update.json");
     }
     #[test]
     fn told_once() {

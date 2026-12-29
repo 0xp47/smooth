@@ -1112,4 +1112,4 @@ Delete completed = Eliminación completada
 Clipboard history unavailable = Historial del portapapeles no disponible
 Existing history was preserved. Windows could not open or protect clipboard history. = Se conservó el historial existente. Windows no pudo abrir ni proteger el historial del portapapeles.
 Existing history was preserved. Windows could not open it. = Se conservó el historial existente. Windows no pudo abrirlo.
-No compatible fork release found = No se encontró ninguna versión compatible del fork
+No compatible release found = No se encontró ninguna versión compatible

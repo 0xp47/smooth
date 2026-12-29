@@ -1111,4 +1111,4 @@ Delete completed = Dzēšana pabeigta
 Clipboard history unavailable = Starpliktuves vēsture nav pieejama
 Existing history was preserved. Windows could not open or protect clipboard history. = Esošā vēsture tika saglabāta. Windows nevarēja atvērt vai aizsargāt starpliktuves vēsturi.
 Existing history was preserved. Windows could not open it. = Esošā vēsture tika saglabāta. Windows nevarēja to atvērt.
-No compatible fork release found = Nav atrasts saderīgs atzarojuma laidiens
+No compatible release found = Nav atrasts saderīgs laidiens

@@ -1109,4 +1109,4 @@ Delete completed = Sletning fuldført
 Clipboard history unavailable = Udklipsholderhistorik er ikke tilgængelig
 Existing history was preserved. Windows could not open or protect clipboard history. = Den eksisterende historik blev bevaret. Windows kunne ikke åbne eller beskytte udklipsholderhistorikken.
 Existing history was preserved. Windows could not open it. = Den eksisterende historik blev bevaret. Windows kunne ikke åbne den.
-No compatible fork release found = Ingen kompatibel udgave af forken fundet
+No compatible release found = Ingen kompatibel udgave fundet

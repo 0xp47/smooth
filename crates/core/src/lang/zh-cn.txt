@@ -1108,4 +1108,4 @@ Delete completed = 删除完成
 Clipboard history unavailable = 剪贴板历史记录不可用
 Existing history was preserved. Windows could not open or protect clipboard history. = 现有历史记录已保留。Windows 无法打开或保护剪贴板历史记录。
 Existing history was preserved. Windows could not open it. = 现有历史记录已保留。Windows 无法打开该记录。
-No compatible fork release found = 未找到兼容的分支版本
+No compatible release found = 未找到兼容的版本

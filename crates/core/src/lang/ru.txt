@@ -1106,4 +1106,4 @@ Delete completed = Удаление завершено
 Clipboard history unavailable = История буфера обмена недоступна
 Existing history was preserved. Windows could not open or protect clipboard history. = Существующая история сохранена. Windows не удалось открыть или защитить историю буфера обмена.
 Existing history was preserved. Windows could not open it. = Существующая история сохранена. Windows не удалось её открыть.
-No compatible fork release found = Совместимый выпуск форка не найден
+No compatible release found = Совместимый выпуск не найден

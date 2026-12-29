@@ -1114,4 +1114,4 @@ Delete completed = حذف انجام شد
 Clipboard history unavailable = تاریخچهٔ کلیپ‌بورد در دسترس نیست
 Existing history was preserved. Windows could not open or protect clipboard history. = تاریخچهٔ موجود حفظ شد. ویندوز نتوانست تاریخچهٔ کلیپ‌بورد را باز یا محافظت کند.
 Existing history was preserved. Windows could not open it. = تاریخچهٔ موجود حفظ شد. ویندوز نتوانست آن را باز کند.
-No compatible fork release found = نسخهٔ سازگاری از فورک یافت نشد
+No compatible release found = نسخهٔ سازگاری یافت نشد

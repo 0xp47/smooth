@@ -1105,4 +1105,4 @@ Delete completed = Löschen abgeschlossen
 Clipboard history unavailable = Zwischenablageverlauf nicht verfügbar
 Existing history was preserved. Windows could not open or protect clipboard history. = Der bisherige Verlauf wurde beibehalten. Windows konnte den Zwischenablageverlauf nicht öffnen oder schützen.
 Existing history was preserved. Windows could not open it. = Der bisherige Verlauf wurde beibehalten. Windows konnte ihn nicht öffnen.
-No compatible fork release found = Keine kompatible Version des Forks gefunden
+No compatible release found = Keine kompatible Version gefunden

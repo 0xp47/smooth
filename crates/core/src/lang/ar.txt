@@ -1114,4 +1114,4 @@ Delete completed = اكتمل الحذف
 Clipboard history unavailable = سجل الحافظة غير متاح
 Existing history was preserved. Windows could not open or protect clipboard history. = تم الاحتفاظ بالسجل الحالي. تعذر على Windows فتح سجل الحافظة أو حمايته.
 Existing history was preserved. Windows could not open it. = تم الاحتفاظ بالسجل الحالي. تعذر على Windows فتحه.
-No compatible fork release found = لم يتم العثور على إصدار متوافق من النسخة المتفرعة
+No compatible release found = لم يتم العثور على إصدار متوافق

@@ -1111,4 +1111,4 @@ Delete completed = Šalinimas baigtas
 Clipboard history unavailable = Iškarpinės istorija nepasiekiama
 Existing history was preserved. Windows could not open or protect clipboard history. = Esama istorija išsaugota. Windows negalėjo atverti arba apsaugoti iškarpinės istorijos.
 Existing history was preserved. Windows could not open it. = Esama istorija išsaugota. Windows negalėjo jos atverti.
-No compatible fork release found = Nerasta suderinamos atšakos versijos
+No compatible release found = Nerasta suderinamos versijos

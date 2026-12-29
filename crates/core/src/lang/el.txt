@@ -1109,4 +1109,4 @@ Delete completed = Η διαγραφή ολοκληρώθηκε
 Clipboard history unavailable = Το ιστορικό προχείρου δεν είναι διαθέσιμο
 Existing history was preserved. Windows could not open or protect clipboard history. = Το υπάρχον ιστορικό διατηρήθηκε. Τα Windows δεν μπόρεσαν να ανοίξουν ή να προστατεύσουν το ιστορικό προχείρου.
 Existing history was preserved. Windows could not open it. = Το υπάρχον ιστορικό διατηρήθηκε. Τα Windows δεν μπόρεσαν να το ανοίξουν.
-No compatible fork release found = Δεν βρέθηκε συμβατή έκδοση του fork
+No compatible release found = Δεν βρέθηκε συμβατή έκδοση

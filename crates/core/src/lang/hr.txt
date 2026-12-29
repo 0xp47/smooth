@@ -1112,4 +1112,4 @@ Delete completed = Brisanje dovršeno
 Clipboard history unavailable = Povijest međuspremnika nije dostupna
 Existing history was preserved. Windows could not open or protect clipboard history. = Postojeća povijest je sačuvana. Windows nije mogao otvoriti ili zaštititi povijest međuspremnika.
 Existing history was preserved. Windows could not open it. = Postojeća povijest je sačuvana. Windows je nije mogao otvoriti.
-No compatible fork release found = Nije pronađeno kompatibilno izdanje forka
+No compatible release found = Nije pronađeno kompatibilno izdanje

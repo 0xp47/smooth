@@ -1112,4 +1112,4 @@ Delete completed = Изтриването завърши
 Clipboard history unavailable = Историята на клипборда е недостъпна
 Existing history was preserved. Windows could not open or protect clipboard history. = Съществуващата история е запазена. Windows не успя да отвори или защити историята на клипборда.
 Existing history was preserved. Windows could not open it. = Съществуващата история е запазена. Windows не успя да я отвори.
-No compatible fork release found = Не е намерена съвместима версия на разклонението
+No compatible release found = Не е намерена съвместима версия

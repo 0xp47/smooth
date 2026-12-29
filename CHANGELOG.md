@@ -3,12 +3,9 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
-## 0.7.0
+## Unreleased
 
-**Fork update channel:** this fork now checks only releases from `0xp47/smooth`, verifies the exact tag and architecture asset, and
-checks the candidate's fork identity before replacing the running executable. Upstream releases are no longer offered as fork updates.
-Older builds that still point at upstream need a one-time manual replacement with a verified fork build. The original upstream
-0.7.0 notes follow.
+**Updates:** checks the official release channel, exact tag, architecture, checksum and executable identity before replacing the running program. Published executables are not overwritten by a release rerun.
 
 **Smooth Files:** Win+E and the explicit Smooth Files command still open the custom manager. Explorer windows opened independently
 stay native and are never forcibly closed. If Smooth Files cannot open a folder, the error screen offers a native Explorer fallback.
@@ -26,6 +23,16 @@ windows appear unavailable rather than presenting an unverified reset. Existing 
 
 **Desktop input:** expensive accessibility and filesystem lookups now run off the mouse-hook thread. Unverified targets use the
 native Windows action, rather than blocking input or guessing what was clicked.
+
+## 0.7.1
+
+### Fixed
+
+- Notifications show in the pill at once again. In 0.7.0 they could come many seconds late, or only with the next one.
+- A click on a notification of Discord, and of many other programs made with Electron, leads to the chat it is about. Until
+  now it only brought their window to the front.
+
+## 0.7.0
 
 Nearly all of this was proposed, sent in or reported by you: 773 pull requests and 563 issues were gone through for it. Most of what is new
 is off until you switch it on, so Smooth looks as before, and the settings have a search field to find it.

@@ -1106,4 +1106,4 @@ Delete completed = Törlés befejezve
 Clipboard history unavailable = A vágólap előzményei nem érhetők el
 Existing history was preserved. Windows could not open or protect clipboard history. = A meglévő előzmények megmaradtak. A Windows nem tudta megnyitni vagy védeni a vágólap előzményeit.
 Existing history was preserved. Windows could not open it. = A meglévő előzmények megmaradtak. A Windows nem tudta megnyitni őket.
-No compatible fork release found = Nem található kompatibilis fork-kiadás
+No compatible release found = Nem található kompatibilis kiadás

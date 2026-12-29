@@ -1109,4 +1109,4 @@ Delete completed = Silme tamamlandı
 Clipboard history unavailable = Pano geçmişi kullanılamıyor
 Existing history was preserved. Windows could not open or protect clipboard history. = Mevcut geçmiş korundu. Windows pano geçmişini açamadı veya koruyamadı.
 Existing history was preserved. Windows could not open it. = Mevcut geçmiş korundu. Windows geçmişi açamadı.
-No compatible fork release found = Uyumlu bir fork sürümü bulunamadı
+No compatible release found = Uyumlu bir sürüm bulunamadı

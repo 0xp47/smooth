@@ -1113,4 +1113,4 @@ Delete completed = Supressió completada
 Clipboard history unavailable = Historial del porta-retalls no disponible
 Existing history was preserved. Windows could not open or protect clipboard history. = S’ha conservat l’historial existent. Windows no ha pogut obrir o protegir l’historial del porta-retalls.
 Existing history was preserved. Windows could not open it. = S’ha conservat l’historial existent. Windows no l’ha pogut obrir.
-No compatible fork release found = No s’ha trobat cap versió compatible de la bifurcació
+No compatible release found = No s’ha trobat cap versió compatible
