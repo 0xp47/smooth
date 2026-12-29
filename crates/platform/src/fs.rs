@@ -175,7 +175,7 @@ pub fn wsl_distros() -> Vec<(String, String)> {
             out.push((name.clone(), format!(r"\\wsl.localhost\{name}")));
         }
     }
-    out.sort_by(|a, b| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()));
+    out.sort_by_cached_key(|a| a.0.to_ascii_lowercase());
     out
 }
 
@@ -230,7 +230,7 @@ pub fn list_recent(max: usize) -> Vec<Entry> {
             }
         }
     }
-    out.sort_by(|a, b| b.modified.cmp(&a.modified));
+    out.sort_by_key(|a| std::cmp::Reverse(a.modified));
     out
 }
 
@@ -259,7 +259,7 @@ pub fn list_gallery(max: usize) -> Vec<Entry> {
             }
         }
     }
-    out.sort_by(|a, b| b.modified.cmp(&a.modified));
+    out.sort_by_key(|a| std::cmp::Reverse(a.modified));
     out.truncate(max);
     out
 }
@@ -618,7 +618,7 @@ pub fn list_recycle_bin() -> Vec<Entry> {
             }
         }
     }
-    out.sort_by(|a, b| b.modified.cmp(&a.modified));
+    out.sort_by_key(|a| std::cmp::Reverse(a.modified));
     out
 }
 
