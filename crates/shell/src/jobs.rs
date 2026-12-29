@@ -90,6 +90,10 @@ pub enum Msg {
     Dropped(Vec<smooth_core::tasks::Shortcut>, Option<String>),
     /// A file that could not be written.
     NotSaved(PathBuf),
+    /// The protected index is durable; only then may obsolete pictures go.
+    StashSaved(u64),
+    /// Clipboard persistence failed; no plaintext was written.
+    StashVaultFailed,
     Icon(String, Option<Pixels>),
     /// The id and the name of an app that is gone, or what went wrong.
     Uninstalled(String, String, Result<(), String>),
@@ -140,9 +144,9 @@ pub enum Msg {
     Loaded(Option<Box<Config>>),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
-    /// Right-click on the Windows desktop at screen coordinates, with optional icon display name under the cursor.
-    DesktopMenu(i32, i32, Option<String>),
-    /// Open a folder or Recycle Bin directly in Smooth's glass File Explorer (from desktop double-click or redirected Explorer).
+    /// Right-click on the desktop with an already resolved target (None is confirmed background).
+    DesktopMenu(i32, i32, Option<os::fs::DesktopTarget>),
+    /// Open a folder or Recycle Bin directly in Smooth's glass File Explorer (from an explicit desktop action).
     OpenFilesLocation(smooth_core::files::Location),
     /// Initial sidebar/Home metadata for the file manager.
     FilesBoot {
@@ -264,8 +268,8 @@ pub fn clips(link: &Link) -> Sender<()> {
             let c = os::clipboard::read_changed(reader, &mut sequence).and_then(|c| match c {
                 os::clipboard::Clip::Text(t) => plain(StashKind::Text(t)),
                 os::clipboard::Clip::Files(f) => plain(StashKind::Files(f)),
-                os::clipboard::Clip::Image(p) => keep_picture(&p, None, shot()),
-                os::clipboard::Clip::Png(b) => keep_picture(&os::image::decode(&b, 0).ok()?, Some(&b), shot()),
+                os::clipboard::Clip::Image(p) => keep_picture(&p, None, shot(), &link),
+                os::clipboard::Clip::Png(b) => keep_picture(&os::image::decode(&b, 0).ok()?, Some(&b), shot(), &link),
             });
             if let Some(c) = c {
                 link.send(Msg::Copied(c));
@@ -281,7 +285,7 @@ pub fn bring(link: &Link, pictures: Vec<Vec<u8>>, text: Option<String>) {
         let one = |b: &Vec<u8>| {
             let png = b.starts_with(b"\x89PNG").then_some(&b[..]);
             // Never a screenshot, whatever was pressed a moment ago.
-            keep_picture(&os::image::decode(b, 0).ok()?, png, false)
+            keep_picture(&os::image::decode(b, 0).ok()?, png, false, &link)
         };
         link.send(Msg::Brought(pictures.iter().filter_map(one).collect(), text));
     });
@@ -290,7 +294,7 @@ pub fn bring(link: &Link, pictures: Vec<Vec<u8>>, text: Option<String>) {
 pub const BIG: u32 = 720;
 /// Save a picture that was copied. It gets a name that says something wherever it is dragged to, in a
 /// folder of its own.
-fn keep_picture(p: &Pixels, png: Option<&[u8]>, shot: bool) -> Option<Copied> {
+fn keep_picture(p: &Pixels, png: Option<&[u8]>, shot: bool, link: &Link) -> Option<Copied> {
     let dir = data_dir().join("stash");
     // The same picture gets the same name, so copying it twice keeps it once.
     let sum = p.bgra.as_chunks::<8>().0.iter().fold(p.w as u64 * 31 + p.h as u64, |h, c| (h.rotate_left(5) ^ u64::from_le_bytes(*c)).wrapping_mul(0x517c_c1b7_2722_0a95));
@@ -304,12 +308,19 @@ fn keep_picture(p: &Pixels, png: Option<&[u8]>, shot: bool) -> Option<Copied> {
     });
     let bytes = match os::vault::read(&path) {
         Ok(b) => b.len(),
-        // Not there yet, or sealed with a key that is gone.
-        Err(_) => {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let b = png.map_or_else(|| os::image::png(p), |b| Ok(b.to_vec())).ok()?;
             let n = b.len();
-            smooth_core::store::write_atomic(&path, &os::vault::seal(b)).ok()?;
+            if os::vault::save_picture(&path, b).is_err() {
+                link.send(Msg::StashVaultFailed);
+                return None;
+            }
             n
+        }
+        // Never overwrite an unreadable image (it may belong to a different account).
+        Err(_) => {
+            link.send(Msg::StashVaultFailed);
+            return None;
         }
     };
     let k = (BIG as f32 / p.w.max(p.h) as f32).min(1.0);
@@ -698,7 +709,7 @@ fn read_limits(cfg: &Ai) -> Option<(Vec<Plan>, Found)> {
     for s in &cfg.sources {
         let own = match s.starts_with("https://") {
             true => usage::own(&fetched(s), s, os::util::now()),
-            false => os::util::read(s).map(|t| usage::own(&t, s, age(s.as_ref()).unwrap_or(0))).unwrap_or_default(),
+            false => quota_text(s.as_ref()).map(|t| usage::own(&t, s, age(s.as_ref()).unwrap_or(0))).unwrap_or_default(),
         };
         found.own.push(own.len());
         all.extend(own);
@@ -811,11 +822,20 @@ fn gemini_files(home: Option<&Path>) -> Vec<PathBuf> {
     }
     out.into_iter().filter(|p| p.is_file()).collect()
 }
+/// A bounded local quota read; the file may change while it is being read.
+fn quota_text(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).ok()?;
+    let mut text = String::new();
+    let cap = usage::GEMINI_INPUT_MAX;
+    file.take((cap + 1) as u64).read_to_string(&mut text).ok()?;
+    (text.len() <= cap).then_some(text)
+}
 fn gemini_read(files: &[PathBuf]) -> Option<Plan> {
     let mut best: Option<Plan> = None;
     for f in files {
         let Some(at) = age(f) else { continue };
-        let Some(text) = os::util::read(f) else { continue };
+        let Some(text) = quota_text(f) else { continue };
         let Some(plan) = usage::gemini(&text, at) else { continue };
         if best.as_ref().is_none_or(|b| b.seen < plan.seen) {
             best = Some(plan);
@@ -991,16 +1011,6 @@ pub fn file_open_with(link: &Link, path: String) {
     thread("file-open-with", move || {
         let apps = os::fs::open_with_apps(&path);
         link.send(Msg::FileOpenWith(path, apps));
-    });
-}
-
-/// Inspect a newly spawned Windows Explorer window off-thread (STA), close it if it's a folder, and open it in Smooth Files.
-pub fn steal_explorer(link: &Link, hwnd: isize) {
-    let link = link.clone();
-    os::util::sta_thread("steal-explorer", move || {
-        if let Some(loc) = os::fs::steal_explorer_window(hwnd) {
-            link.send(Msg::OpenFilesLocation(loc));
-        }
     });
 }
 

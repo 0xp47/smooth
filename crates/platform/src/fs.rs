@@ -2,7 +2,7 @@
 use crate::image::Pixels;
 use crate::util::{self, reg_keys, reg_text, to_local};
 use crate::Post;
-use smooth_core::files::{classify_ext, duplicate_name, norm_path, parse_recycle_header, unique_name, validate_name, Drive, DriveKind, Entry, FilterKind};
+use smooth_core::files::{classify_ext, duplicate_name, is_recycle_payload, is_safe_delete_path, norm_path, parse_recycle_header, unique_name, validate_name, Drive, DriveKind, Entry, FilterKind};
 use std::io::Read;
 use std::os::windows::fs::MetadataExt;
 use std::os::windows::process::CommandExt;
@@ -11,15 +11,14 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
-use windows::core::{Interface, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WPARAM};
+use windows::core::{PCWSTR, PWSTR};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, WAIT_OBJECT_0};
 use windows::Win32::Storage::FileSystem::*;
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Registry::{RegCloseKey, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, KEY_READ};
 use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForMultipleObjects, CREATE_NO_WINDOW, INFINITE};
-use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Shell::*;
-use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, FindWindowExW, FindWindowW, IsWindow, PostMessageW, SW_SHOWNORMAL, WM_CLOSE, WM_COMMAND, WM_KEYDOWN};
+use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, FindWindowExW, FindWindowW, PostMessageW, SW_SHOWNORMAL, WM_COMMAND, WM_KEYDOWN};
 
 /// Ensures STA COM is initialised on background worker threads before calling Windows Shell APIs.
 struct ComGuard(bool);
@@ -74,88 +73,48 @@ pub enum DesktopTarget {
     Item { path: String, is_dir: bool },
 }
 
-/// Resolve a desktop icon's display name (from `IAccessible`) to Recycle Bin, This PC, or a real path
-/// inside the user's Desktop or Public Desktop folder.
+/// Resolve a desktop icon's display name (from `IAccessible`). An ambiguous display
+/// name is not a verified target: two files with hidden extensions, or public and
+/// private desktop items with the same name, must pass through to Windows.
 pub fn resolve_desktop_item(name: &str) -> Option<DesktopTarget> {
     let trimmed = name.trim();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." || trimmed.contains(['\\', '/', ':']) {
         return None;
     }
-    if trimmed.eq_ignore_ascii_case("Recycle Bin") {
-        return Some(DesktopTarget::RecycleBin);
-    }
-    if trimmed.eq_ignore_ascii_case("This PC") || trimmed.eq_ignore_ascii_case("Computer") {
-        return Some(DesktopTarget::ThisPc);
-    }
-    let dirs: Vec<PathBuf> = [desktop_dir(), public_desktop_dir()].into_iter().flatten().map(PathBuf::from).collect();
-    // Pass 1: exact filename match (folders and files with visible extensions).
+    let special = if trimmed.eq_ignore_ascii_case("Recycle Bin") {
+        Some(DesktopTarget::RecycleBin)
+    } else if trimmed.eq_ignore_ascii_case("This PC") || trimmed.eq_ignore_ascii_case("Computer") {
+        Some(DesktopTarget::ThisPc)
+    } else {
+        None
+    };
+    let mut candidates = Vec::<DesktopTarget>::new();
+    // Both desktops contribute to the merged Explorer view. If either cannot
+    // be inspected, don't guess whether its result would conflict.
+    let dirs = [desktop_dir()?, public_desktop_dir()?];
     for dir in &dirs {
-        let direct = dir.join(trimmed);
-        if direct.exists() {
-            return Some(DesktopTarget::Item { path: norm_path(&direct.to_string_lossy()), is_dir: direct.is_dir() });
-        }
-    }
-    // Pass 2: desktop shortcuts (`.lnk` / `.url`) whose extensions Explorer always hides.
-    for dir in &dirs {
-        for ext in ["lnk", "url"] {
-            let candidate = dir.join(format!("{trimmed}.{ext}"));
-            if candidate.exists() {
-                return Some(DesktopTarget::Item { path: norm_path(&candidate.to_string_lossy()), is_dir: false });
-            }
-        }
-    }
-    // Pass 3: files whose extension is hidden by Explorer's "Hide extensions for known file types".
-    for dir in &dirs {
-        let Ok(rd) = std::fs::read_dir(dir) else { continue };
-        for entry in rd.flatten() {
+        for entry in std::fs::read_dir(dir).ok()? {
+            let entry = entry.ok()?;
             let p = entry.path();
-            if p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(trimmed)) {
-                return Some(DesktopTarget::Item { path: norm_path(&p.to_string_lossy()), is_dir: p.is_dir() });
+            let Some(file_name) = p.file_name().and_then(|s| s.to_str()) else { continue };
+            if !file_name.eq_ignore_ascii_case(trimmed) && !p.file_stem().and_then(|s| s.to_str()).is_some_and(|stem| stem.eq_ignore_ascii_case(trimmed)) {
+                continue;
             }
-        }
-    }
-    None
-}
-
-/// Inspect a newly opened Windows Explorer (`CabinetWClass`) window via `IShellWindows`, close it cleanly,
-/// and return the folder `Location` it opened so Smooth can show it in its own glass File Explorer.
-/// Returns `None` for non-folder views like Control Panel (leaving them open natively).
-pub fn steal_explorer_window(target_hwnd: isize) -> Option<smooth_core::files::Location> {
-    if target_hwnd == 0 {
-        return None;
-    }
-    let _com = ComGuard::new();
-    let hw = util::hwnd(target_hwnd);
-    unsafe {
-        let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL).ok()?;
-        // Explorer registers the new tab's LocationURL a few milliseconds after `HSHELL_WINDOWCREATED`.
-        for _ in 0..16 {
-            if !IsWindow(Some(hw)).as_bool() {
+            let is_dir = entry.file_type().ok()?.is_dir();
+            let target = DesktopTarget::Item { path: norm_path(&p.to_string_lossy()), is_dir };
+            if !candidates.contains(&target) {
+                candidates.push(target);
+            }
+            if candidates.len() > 1 {
                 return None;
             }
-            let count = windows.Count().unwrap_or(0);
-            for i in 0..count {
-                let Ok(disp) = windows.Item(&VARIANT::from(i)) else { continue };
-                let Ok(browser) = disp.cast::<IWebBrowserApp>() else { continue };
-                let Ok(bh) = browser.HWND() else { continue };
-                if bh.0 != target_hwnd {
-                    continue;
-                }
-                let url = browser.LocationURL().map(|s| s.to_string()).unwrap_or_default();
-                let name = browser.LocationName().map(|s| s.to_string()).unwrap_or_default();
-                if let Some(loc) = smooth_core::files::location_from_explorer_url(&url, &name) {
-                    let _ = PostMessageW(Some(hw), WM_CLOSE, WPARAM(0), LPARAM(0));
-                    return Some(loc);
-                }
-                // Wait briefly if Explorer hasn't finished navigating away from empty URL yet.
-                if !url.is_empty() || name.to_ascii_lowercase().contains("control panel") {
-                    return None;
-                }
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
         }
     }
-    None
+    match (special, candidates.pop()) {
+        (Some(_), Some(_)) => None, // shell namespace name collides with a real file
+        (Some(target), None) | (None, Some(target)) => Some(target),
+        (None, None) => None,
+    }
 }
 
 pub fn home_dir() -> String {
@@ -355,18 +314,35 @@ pub fn delete_entries(paths: &[String], permanent: bool) -> std::result::Result<
     if paths.is_empty() {
         return Ok(());
     }
+    // Preflight the entire selection before issuing even one deletion. A network/removable
+    // destination cannot be promised recoverable; require the separate permanent action.
+    for path in paths {
+        if !is_safe_delete_path(path) || std::fs::symlink_metadata(path).is_err() {
+            return Err("Invalid or missing deletion target".into());
+        }
+        if !permanent {
+            if path.split(['\\', '/']).nth(1).is_some_and(|p| p.eq_ignore_ascii_case("$Recycle.Bin")) {
+                return Err("Use the Recycle Bin restore or confirmed permanent delete action".into());
+            }
+            let p = Path::new(path);
+            let root = p.ancestors().last().ok_or_else(|| "Invalid deletion target".to_string())?;
+            let wide: Vec<u16> = root.to_string_lossy().encode_utf16().chain(Some(0)).collect();
+            if unsafe { GetDriveTypeW(PCWSTR(wide.as_ptr())) } != 3 {
+                return Err("This location may not support the Recycle Bin. Use the explicitly confirmed permanent delete instead.".into());
+            }
+        }
+    }
     let _com = ComGuard::new();
     let from = double_nul(paths);
-    let mut flags = (FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI).0 as u16;
-    if !permanent {
-        flags |= FOF_ALLOWUNDO.0 as u16;
-    }
+    // Windows must retain its native warning if a local file cannot be recycled (oversize,
+    // disabled/full bin, policy, etc). Never use NOCONFIRMATION, SILENT or NOERRORUI here.
+    let flags = if permanent { 0 } else { (FOF_ALLOWUNDO | FOF_WANTNUKEWARNING).0 as u16 };
     let mut op = SHFILEOPSTRUCTW { hwnd: HWND::default(), wFunc: FO_DELETE, pFrom: PCWSTR(from.as_ptr()), pTo: PCWSTR::null(), fFlags: flags, ..Default::default() };
     let rc = unsafe { SHFileOperationW(&mut op) };
     if rc == 0 && !op.fAnyOperationsAborted.as_bool() {
         Ok(())
     } else {
-        Err(format!("Operation failed ({rc})"))
+        Err(if op.fAnyOperationsAborted.as_bool() { "Deletion cancelled or incomplete".into() } else { format!("Operation failed ({rc})") })
     }
 }
 
@@ -506,12 +482,14 @@ pub fn compress_zip(paths: &[String], dest_dir: &str) -> std::result::Result<Str
     let base = if paths.len() == 1 { Path::new(&paths[0]).file_stem().and_then(|s| s.to_str()).filter(|s| !s.is_empty()).unwrap_or("Archive") } else { "Archive" };
     let zip_name = unique_name(base, "zip", &existing_names(dir));
     let zip_path = dir.join(&zip_name);
+    // Reserve the output atomically and stream ZIP bytes into the exclusively created file.
+    let archive_file = std::fs::OpenOptions::new().write(true).create_new(true).open(&zip_path).map_err(|e| e.to_string())?;
     let mut cmd = Command::new(util::system("tar.exe"));
-    cmd.current_dir(dir).arg("-a").arg("-cf").arg(&zip_path).creation_flags(CREATE_NO_WINDOW.0);
+    cmd.current_dir(dir).arg("--format").arg("zip").arg("-cf").arg("-").stdout(archive_file).creation_flags(CREATE_NO_WINDOW.0);
     for p in paths {
         let item = Path::new(p);
         if let (Some(parent), Some(rel)) = (item.parent(), item.file_name()) {
-            cmd.arg("-C").arg(parent).arg("--").arg(rel);
+            cmd.arg("-C").arg(parent).arg(Path::new(".").join(rel));
         }
     }
     let out = cmd.output().map_err(|e| e.to_string())?;
@@ -529,12 +507,12 @@ pub fn extract_archive(archive: &str, dest_dir: &str, into_folder: bool) -> std:
         let stem = arch.file_stem().and_then(|s| s.to_str()).filter(|s| !s.is_empty()).unwrap_or("Extracted");
         let folder = unique_name(stem, "", &existing_names(Path::new(dest_dir)));
         let p = Path::new(dest_dir).join(folder);
-        std::fs::create_dir_all(&p).map_err(|e| e.to_string())?;
+        std::fs::create_dir(&p).map_err(|e| e.to_string())?;
         p
     } else {
         PathBuf::from(dest_dir)
     };
-    let out = Command::new(util::system("tar.exe")).arg("-xf").arg(archive).arg("-C").arg(&target).creation_flags(CREATE_NO_WINDOW.0).output().map_err(|e| e.to_string())?;
+    let out = Command::new(util::system("tar.exe")).arg("-k").arg("-xf").arg(archive).arg("-C").arg(&target).creation_flags(CREATE_NO_WINDOW.0).output().map_err(|e| e.to_string())?;
     if out.status.success() {
         Ok(norm_path(&target.to_string_lossy()))
     } else {
@@ -593,10 +571,10 @@ pub fn recycle_bin_count() -> u64 {
     }
 }
 
-/// Empty the Windows Recycle Bin silently.
+/// Empty the Windows Recycle Bin with native confirmation and errors.
 pub fn empty_recycle_bin() -> std::result::Result<(), String> {
     let _com = ComGuard::new();
-    let flags = SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND;
+    let flags = 0;
     let res = unsafe { SHEmptyRecycleBinW(None, PCWSTR::null(), flags) };
     // E_UNEXPECTED is returned by Windows when the Recycle Bin is already empty.
     match res {
@@ -622,7 +600,14 @@ pub fn list_recycle_bin() -> Vec<Entry> {
                 if !payload.exists() {
                     continue;
                 }
-                let Ok(bytes) = std::fs::read(item.path()) else { continue };
+                if !is_recycle_payload(&payload.to_string_lossy()) {
+                    continue;
+                }
+                let Ok(file) = std::fs::File::open(item.path()) else { continue };
+                let mut bytes = Vec::new();
+                if file.take(65537).read_to_end(&mut bytes).is_err() || bytes.len() > 65536 {
+                    continue;
+                }
                 let Some((size, deleted_utc, orig_path)) = parse_recycle_header(&bytes) else { continue };
                 let op = Path::new(&orig_path);
                 let name = op.file_name().and_then(|s| s.to_str()).unwrap_or(&orig_path).to_string();
@@ -637,33 +622,85 @@ pub fn list_recycle_bin() -> Vec<Entry> {
     out
 }
 
-/// Restore a single item from the Recycle Bin back to its original folder (`orig_dir \ orig_name`).
+/// Check the physical Recycle Bin path and its metadata before operating on it.
+fn checked_recycle_item(payload_path: &str) -> std::result::Result<(PathBuf, PathBuf, String), String> {
+    if !is_recycle_payload(payload_path) {
+        return Err("Invalid Recycle Bin item".into());
+    }
+    let payload = PathBuf::from(payload_path);
+    let fname = payload.file_name().and_then(|s| s.to_str()).ok_or("Invalid Recycle Bin name")?;
+    let suffix = fname.strip_prefix("$R").ok_or("Invalid Recycle Bin payload")?;
+    let info = payload.with_file_name(format!("$I{suffix}"));
+    // A directory junction or link must never turn an apparently safe path into an unrelated target.
+    for p in payload.ancestors().chain(std::iter::once(info.as_path())) {
+        let meta = std::fs::symlink_metadata(p).map_err(|e| e.to_string())?;
+        if meta.file_attributes() & 0x400 != 0 {
+            return Err("Recycle Bin path contains a reparse point".into());
+        }
+    }
+    let mut file = std::fs::File::open(&info).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    file.by_ref().take(65537).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() > 65536 {
+        return Err("Invalid Recycle Bin metadata".into());
+    }
+    let (_, _, original) = parse_recycle_header(&bytes).ok_or("Invalid Recycle Bin metadata")?;
+    // Only a local drive item from the same volume is a valid original path.
+    if original.as_bytes().get(1) != Some(&b':')
+        || !original[..2].eq_ignore_ascii_case(&payload_path[..2])
+        || original.split(['\\', '/']).nth(1).is_some_and(|p| p.eq_ignore_ascii_case("$Recycle.Bin"))
+    {
+        return Err("Invalid original Recycle Bin location".into());
+    }
+    Ok((payload, info, original))
+}
+
+/// Restore a single item only to its original metadata destination, without clobbering existing files.
 pub fn restore_recycle_item(payload_path: &str, orig_dir: &str, orig_name: &str) -> std::result::Result<String, String> {
-    let payload = Path::new(payload_path);
-    let Some(fname) = payload.file_name().and_then(|s| s.to_str()) else { return Err("Invalid Recycle Bin item".into()) };
-    let Some(suffix) = fname.strip_prefix("$R") else { return Err("Not a Recycle Bin payload".into()) };
-    let info_file = payload.with_file_name(format!("$I{suffix}"));
-    let dest_dir = Path::new(orig_dir);
-    std::fs::create_dir_all(dest_dir).map_err(|e| e.to_string())?;
-    let mut dest = dest_dir.join(orig_name);
-    if dest.exists() {
+    let (payload, info_file, original) = checked_recycle_item(payload_path)?;
+    if !validate_name(orig_name)
+        || !is_safe_delete_path(&Path::new(orig_dir).join(orig_name).to_string_lossy())
+        || !norm_path(&Path::new(orig_dir).join(orig_name).to_string_lossy()).eq_ignore_ascii_case(&original)
+    {
+        return Err("Recycle Bin metadata no longer matches the selected item".into());
+    }
+    let dest_dir = Path::new(&original).parent().ok_or("Invalid original folder")?;
+    // Refuse missing folders or reparse points instead of creating an unchecked destination tree.
+    for ancestor in dest_dir.ancestors() {
+        let meta = std::fs::symlink_metadata(ancestor).map_err(|_| "Original folder is unavailable")?;
+        if !meta.is_dir() || meta.file_attributes() & 0x400 != 0 {
+            return Err("Original folder is unavailable or contains a reparse point".into());
+        }
+    }
+    let mut dest = PathBuf::from(&original);
+    if std::fs::symlink_metadata(&dest).is_ok() {
         let alt = duplicate_name(orig_name, payload.is_dir(), &existing_names(dest_dir));
         dest = dest_dir.join(alt);
     }
-    std::fs::rename(payload, &dest).map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_file(info_file);
+    // MoveFileW never replaces an existing target, including a concurrent collision.
+    let from: Vec<u16> = payload.to_string_lossy().encode_utf16().chain(Some(0)).collect();
+    let to: Vec<u16> = dest.to_string_lossy().encode_utf16().chain(Some(0)).collect();
+    unsafe { MoveFileW(PCWSTR(from.as_ptr()), PCWSTR(to.as_ptr())) }.map_err(|e| e.message())?;
+    if let Err(e) = std::fs::remove_file(info_file) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            return Err(format!("Item restored, but metadata cleanup failed: {e}"));
+        }
+    }
     Ok(norm_path(&dest.to_string_lossy()))
 }
 
-/// Permanently remove a single Recycle Bin entry (`$R*` + its `$I*` header).
-/// Deletes the `$R*` payload first so a failed delete never orphans unrecoverable disk space.
+/// Permanently remove only a validated Recycle Bin item and its metadata.
 pub fn purge_recycle_item(payload_path: &str) -> std::result::Result<(), String> {
+    let (payload, info, _) = checked_recycle_item(payload_path)?;
     delete_entries(&[payload_path.to_string()], true)?;
-    let payload = Path::new(payload_path);
-    if let Some(suffix) = payload.file_name().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix("$R")) {
-        let _ = std::fs::remove_file(payload.with_file_name(format!("$I{suffix}")));
+    if std::fs::symlink_metadata(&payload).is_ok() {
+        return Err("Recycle Bin item was not deleted".into());
     }
-    Ok(())
+    match std::fs::remove_file(info) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("Item deleted, but metadata cleanup failed: {e}")),
+    }
 }
 
 /// Reference-counted Win32 event handle so `DirWatch::drop` and its worker thread never race on `CloseHandle`.

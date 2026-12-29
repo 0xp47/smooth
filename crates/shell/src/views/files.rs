@@ -792,6 +792,9 @@ pub fn body(ui: &mut Ui) {
             }
             if let Some(err) = &f.error {
                 ui.empty(rect(a.x, a.y + 20.0, a.w, 160.0), g::INFO, tr("Could not open this folder"), err);
+                if let Location::Path(path) = f.location() {
+                    ui.button(rect(a.x, a.y + 182.0, a.w, 32.0).inset(12.0, 0.0), Some(g::FOLDER), tr("Open in Windows Explorer"), Kind::Normal, Act::FilesExplorer(path.clone()));
+                }
                 return;
             }
             let (src, idx) = visible_entries(st);
