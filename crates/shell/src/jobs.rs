@@ -37,6 +37,7 @@ pub static WEATHER: Turn = Turn(AtomicU64::new(0));
 pub static TOWNS: Turn = Turn(AtomicU64::new(0));
 pub static CALENDARS: Turn = Turn(AtomicU64::new(0));
 pub static GITHUB: Turn = Turn(AtomicU64::new(0));
+pub static LIMITS: Turn = Turn(AtomicU64::new(0));
 
 /// Everything that arrives from other threads. A number in front is the turn it belongs to.
 pub enum Msg {
@@ -81,8 +82,8 @@ pub enum Msg {
     Weather(u64, Option<Weather>),
     Towns(u64, Vec<Town>),
     Events(u64, Vec<Event>),
-    Github(u64, Vec<(Date, u8, u32)>),
-    Limits(Vec<Plan>, Found),
+    Github(u64, Option<Vec<(Date, u8, u32)>>),
+    Limits(u64, Vec<Plan>, Found),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
@@ -102,6 +103,46 @@ pub enum Msg {
     Loaded(Option<Box<Config>>),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
+    /// Right-click on the Windows desktop at screen coordinates, with optional icon display name under the cursor.
+    DesktopMenu(i32, i32, Option<String>),
+    /// Open a folder or Recycle Bin directly in Smooth's glass File Explorer (from desktop double-click or redirected Explorer).
+    OpenFilesLocation(smooth_core::files::Location),
+    /// Initial sidebar/Home metadata for the file manager.
+    FilesBoot {
+        known: Vec<(String, String, String)>,
+        drives: Vec<smooth_core::files::Drive>,
+        wsl: Vec<(String, String)>,
+        recent: Vec<smooth_core::files::Entry>,
+        pinned: Vec<smooth_core::files::Entry>,
+        recycle_count: u64,
+    },
+    /// Directory, gallery, or Recycle Bin listing finished.
+    FilesListed {
+        turn: u64,
+        location: smooth_core::files::Location,
+        entries: Result<Vec<smooth_core::files::Entry>, String>,
+    },
+    /// Quick Look / Details preview loaded for a selected item.
+    FilesPreview {
+        path: String,
+        text: Option<String>,
+        folder_info: Option<(usize, usize)>,
+    },
+    /// Active watched directory changed on disk.
+    FilesDirChanged,
+    /// Metadata for Smooth's glass Properties dialog.
+    FileProps(Result<os::fs::FileProps, String>),
+    /// Recursive folder size result for Smooth's glass Properties dialog.
+    FilePropsSize(String, u64, usize, usize),
+    /// Candidate apps for Smooth's glass "Open with" dialog.
+    FileOpenWith(String, Vec<os::fs::OpenWithApp>),
+    /// A file mutation (new folder/file, rename, paste, delete, zip, restore) finished.
+    FilesDone {
+        result: Result<Option<String>, String>,
+        open_rename: bool,
+        clear_clip: bool,
+        note: Option<String>,
+    },
 }
 
 /// A way back to the interface's thread, which it wakes up.
@@ -412,15 +453,17 @@ pub fn github(link: &Link, user: &str) {
     let url = format!("https://github.com/users/{user}/contributions");
     let (link, turn) = (link.clone(), GITHUB.next());
     thread("github", move || {
-        if let Ok(t) = os::web::get(&url) {
-            link.send(Msg::Github(turn, feeds::contributions(&t)));
-        }
+        link.send(Msg::Github(turn, os::web::get(&url).ok().map(|t| feeds::contributions(&t))));
     });
 }
 
 /// Where the status line command leaves what Claude Code told it.
 pub fn claude_file() -> PathBuf {
     data_dir().join("claude.json")
+}
+/// Where a Gemini status line or bridge writes its limits.
+pub fn gemini_file() -> PathBuf {
+    data_dir().join("gemini.json")
 }
 fn age(p: &Path) -> Option<i64> {
     Some(p.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64)
@@ -434,6 +477,8 @@ pub struct Found {
     pub t3: Option<usize>,
     /// The Claude app writes its limits down here.
     pub claude: bool,
+    /// Gemini CLI / local Gemini folder or quota file is present on this PC.
+    pub gemini: bool,
     /// Accounts in each source of one's own.
     pub own: Vec<usize>,
 }
@@ -447,7 +492,7 @@ pub fn agents(link: &Link) {
 }
 /// Reads the limits the tools left on this computer, and whatever else the settings name.
 pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
-    let (link, cfg) = (link.clone(), cfg.clone());
+    let (link, cfg, turn) = (link.clone(), cfg.clone(), LIMITS.next());
     thread("limits", move || {
         let f = claude_file();
         let app = claude_app_file();
@@ -462,12 +507,18 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         if let Some(home) = &home {
             all.extend(codex(home.join("sessions"), codex_since));
         }
+        let ghome = gemini_home();
+        let gfiles = gemini_files(ghome.as_deref());
+        let gemini_found = ghome.as_ref().is_some_and(|p| p.is_dir()) || !gfiles.is_empty();
+        if cfg.gemini {
+            all.extend(gemini_read(&gfiles));
+        }
         let files = os::agents::limits(cfg.t3);
         let mut t3: Vec<Plan> = files.iter().flatten().filter_map(|t| usage::t3(t)).collect();
         // It reads all accounts together, so one that stayed behind was removed there.
         let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
         t3.retain(|p| p.seen > newest - 86400);
-        let mut found = Found { codex_since, t3: files.map(|_| t3.len()), claude, own: vec![] };
+        let mut found = Found { codex_since, t3: files.map(|_| t3.len()), claude, gemini: gemini_found, own: vec![] };
         if cfg.t3 {
             all.extend(t3);
         }
@@ -480,16 +531,17 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
             all.extend(own);
         }
         all = usage::merge(all);
-        // Claude and Codex first, accounts of one service together.
+        // Claude, Codex and Gemini first, accounts of one service together.
         let maker: Vec<String> = all.iter().map(|p| p.maker.clone()).collect();
         all.sort_by_key(|p| match p.id.as_str() {
             "claude" => 0,
             "codex" => 1,
-            _ => 2 + maker.iter().position(|m| *m == p.maker).unwrap_or(0),
+            "gemini" => 2,
+            _ => 3 + maker.iter().position(|m| *m == p.maker).unwrap_or(0),
         });
         // A slow custom source may have kept this worker alive across an account switch.
         if home.as_ref().and_then(|p| age(&p.join("auth.json"))) == codex_since {
-            link.send(Msg::Limits(all, found));
+            link.send(Msg::Limits(turn, all, found));
         }
     });
 }
@@ -553,6 +605,33 @@ fn claude_app(f: Dated) -> Option<Plan> {
 }
 fn codex_home() -> Option<PathBuf> {
     std::env::var_os("CODEX_HOME").filter(|p| !p.is_empty()).map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".codex")))
+}
+fn gemini_home() -> Option<PathBuf> {
+    std::env::var_os("GEMINI_HOME").filter(|p| !p.is_empty()).map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".gemini")))
+}
+fn gemini_files(home: Option<&Path>) -> Vec<PathBuf> {
+    let mut out = vec![gemini_file()];
+    if let Some(p) = std::env::var_os("GEMINI_QUOTA_FILE").filter(|p| !p.is_empty()) {
+        out.push(PathBuf::from(p));
+    }
+    if let Some(h) = home {
+        for rel in ["quota.json", "usage.json", "limits.json", "rate_limits.json", r"antigravity\quota.json", r"antigravity\usage.json"] {
+            out.push(h.join(rel));
+        }
+    }
+    out.into_iter().filter(|p| p.is_file()).collect()
+}
+fn gemini_read(files: &[PathBuf]) -> Option<Plan> {
+    let mut best: Option<Plan> = None;
+    for f in files {
+        let Some(at) = age(f) else { continue };
+        let Some(text) = os::util::read(f) else { continue };
+        let Some(plan) = usage::gemini(&text, at) else { continue };
+        if best.as_ref().is_none_or(|b| b.seen < plan.seen) {
+            best = Some(plan);
+        }
+    }
+    best
 }
 fn codex(root: PathBuf, since: Option<i64>) -> Option<Plan> {
     use std::io::{Read, Seek, SeekFrom};
@@ -644,6 +723,101 @@ pub fn load_settings(link: &Link) {
         if let Some(p) = crate::pick::settings(false) {
             link.send(Msg::Loaded(std::fs::read_to_string(p).ok().and_then(|t| Config::given(&t)).map(Box::new)));
         }
+    });
+}
+
+/// Load known folders, drives, WSL distributions, recent/pinned files, and Recycle Bin count.
+pub fn files_boot(link: &Link, pinned_paths: Vec<String>) {
+    let link = link.clone();
+    os::util::sta_thread("files-boot", move || {
+        let known = os::fs::known_folders();
+        let drives = os::fs::drives();
+        let wsl = os::fs::wsl_distros();
+        let recent = os::fs::list_recent(40);
+        let pinned = os::fs::stat_paths(&pinned_paths);
+        let recycle_count = os::fs::recycle_bin_count();
+        link.send(Msg::FilesBoot { known, drives, wsl, recent, pinned, recycle_count });
+    });
+}
+
+/// List a folder, Gallery, or Recycle Bin off-thread.
+pub fn files_list(link: &Link, turn: u64, location: smooth_core::files::Location) {
+    let link = link.clone();
+    thread("files-list", move || {
+        let entries = match &location {
+            smooth_core::files::Location::Path(p) => os::fs::list_dir(p),
+            smooth_core::files::Location::Gallery => Ok(os::fs::list_gallery(240)),
+            smooth_core::files::Location::RecycleBin => Ok(os::fs::list_recycle_bin()),
+            _ => Ok(vec![]),
+        };
+        link.send(Msg::FilesListed { turn, location, entries });
+    });
+}
+
+/// Load a Quick Look text snippet or shallow folder counts off-thread for the Details pane.
+pub fn files_preview(link: &Link, path: String, is_dir: bool, ext: String, name: String) {
+    let link = link.clone();
+    thread("files-preview", move || {
+        let (text, folder_info) = if is_dir {
+            (None, os::fs::folder_stats(&path))
+        } else if smooth_core::files::is_text_previewable(&ext, &name) {
+            (os::fs::read_text_preview(&path, 4096), None)
+        } else {
+            (None, None)
+        };
+        link.send(Msg::FilesPreview { path, text, folder_info });
+    });
+}
+
+/// Inspect file/folder/drive metadata for Smooth's glass Properties dialog (plus recursive size for folders).
+pub fn file_props(link: &Link, path: String, cancel: Arc<AtomicBool>) {
+    let link = link.clone();
+    thread("file-props", move || {
+        let res = os::fs::inspect_props(&path);
+        let dir_to_measure = res.as_ref().ok().filter(|p| p.dir && !p.is_drive).map(|p| p.path.clone());
+        link.send(Msg::FileProps(res));
+        if let Some(dir) = dir_to_measure {
+            let (bytes, dirs, files) = os::fs::measure_folder(&dir, &cancel);
+            if !cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                link.send(Msg::FilePropsSize(dir, bytes, dirs, files));
+            }
+        }
+    });
+}
+
+/// Discover registered Windows apps for Smooth's glass "Open with" dialog.
+pub fn file_open_with(link: &Link, path: String) {
+    let link = link.clone();
+    thread("file-open-with", move || {
+        let apps = os::fs::open_with_apps(&path);
+        link.send(Msg::FileOpenWith(path, apps));
+    });
+}
+
+/// Inspect a newly spawned Windows Explorer window off-thread (STA), close it if it's a folder, and open it in Smooth Files.
+pub fn steal_explorer(link: &Link, hwnd: isize) {
+    let link = link.clone();
+    os::util::sta_thread("steal-explorer", move || {
+        if let Some(loc) = os::fs::steal_explorer_window(hwnd) {
+            link.send(Msg::OpenFilesLocation(loc));
+        }
+    });
+}
+
+/// Run a file operation off-thread on an STA thread (required by Shell COM APIs) and report back.
+pub fn files_op(link: &Link, refresh_desktop: bool, open_rename: bool, note: Option<String>, f: impl FnOnce() -> Result<Option<String>, String> + Send + 'static) {
+    files_op_full(link, refresh_desktop, open_rename, false, note, f);
+}
+
+/// Run a file operation off-thread on an STA thread with optional post-success cut-clipboard clearing.
+pub fn files_op_full(link: &Link, refresh_desktop: bool, open_rename: bool, clear_clip: bool, note: Option<String>, f: impl FnOnce() -> Result<Option<String>, String> + Send + 'static) {
+    let link = link.clone();
+    os::util::sta_thread("files-op", move || {
+        let result = f();
+        if result.is_ok() && refresh_desktop {
+            os::fs::refresh_desktop();
+        }
+        link.send(Msg::FilesDone { result, open_rename, clear_clip, note });
     });
 }
 

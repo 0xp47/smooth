@@ -1,6 +1,7 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
+pub mod files;
 pub mod home;
 pub mod menu;
 pub mod quick;
@@ -49,6 +50,8 @@ pub mod topic {
     pub const KEYBOARD: u32 = 1 << 28;
     /// Another second on the clock of the bar.
     pub const SECOND: u32 = 1 << 29;
+    /// File manager contents or navigation changed.
+    pub const FILES: u32 = 1 << 30;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -68,12 +71,18 @@ pub fn title(st: &State, w: &What) -> String {
         What::Carried(w) => st.wins.iter().find(|x| x.hwnd == *w).map_or(String::new(), |x| x.title.clone()),
         What::Settings(_) => tr("Settings").into(),
         What::Welcome(_) => smooth_core::APP.into(),
+        What::Files => tr("Files").into(),
         What::Switcher => tr("Switch windows").into(),
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),
         What::Menu(Menu::Keyboard) => tr("Keyboard language").into(),
+        What::Menu(Menu::FileProps(_)) => tr("Properties").into(),
+        What::Menu(Menu::FileOpenWith(_)) => tr("Open with").into(),
+        What::Menu(Menu::FileConfirm(_)) => tr("Confirm").into(),
+        What::Menu(Menu::DisplaySettings) => tr("Display settings").into(),
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
+        What::DesktopWidget(w) => settings::island_name(w.island()).into(),
     }
 }
 
@@ -91,8 +100,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Disk) => DISKS,
         What::Island(I::Network) => TRAFFIC,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
-        What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
-        What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
+        What::Island(I::Ai) | What::Widget(I::Ai) | What::DesktopWidget(smooth_core::config::DesktopWidget::Ai) => LIMITS | CLOCK | VIEW | ICONS | APPS,
+        What::Island(I::Github) | What::Widget(I::Github) | What::DesktopWidget(smooth_core::config::DesktopWidget::Github) => GITHUB | CLOCK | VIEW,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,
@@ -108,9 +117,11 @@ pub fn topics(w: &What) -> u32 {
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
         What::Carried(_) => APPS | ICONS,
         What::Menu(Menu::Keyboard) => VIEW | KEYBOARD,
+        What::Menu(m) if m.is_dialog() => VIEW | FILES | EDIT | ICONS | POWER | SOUND,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
-        What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
+        What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE | LIMITS | NOTES | FILES,
+        What::Files => FILES | VIEW | EDIT | ICONS,
     }
 }
 
@@ -158,10 +169,11 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
-        What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
+        What::Start => (format!("start{}", st.draft(Field::Search).trim().is_empty()), String::new()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(_) if settings::finding(st) => ("settings".into(), "find".into()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
+        What::Files => ("files".into(), format!("{}:{:?}", st.files.active, st.files.location())),
         w => (format!("{w:?}"), String::new()),
     };
     Key { shell, content }
@@ -179,12 +191,13 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Update => update::size(st, sh, ctx),
         What::Switcher => switcher::size(st, ctx),
         What::Quick(q) => quick::size(st, ctx, *q),
-        What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
+        What::Widget(_) | What::DesktopWidget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
         What::Carried(_) => widgets::PREVIEW,
         What::Menu(m) => menu::size(st, sh, ctx, m),
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(640.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
+        What::Files => files::size(st, ctx),
     }
 }
 
@@ -201,7 +214,9 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 pub fn radius(w: &What, h: f32) -> f32 {
     match w {
         What::Island(_) => (h / 2.0).min(24.0),
+        What::Menu(m) if m.is_dialog() => 24.0,
         What::Menu(_) => 18.0,
+        What::DesktopWidget(_) => 20.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
@@ -220,7 +235,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Update => update::draw(ui),
         What::Switcher => switcher::draw(ui),
         What::Quick(q) => quick::draw(ui, *q),
-        What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
+        What::Widget(_) | What::DesktopWidget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
         What::Menu(m) => menu::draw(ui, m),
         What::Tip(t) => {
             let mut a = ui.p.area();
@@ -232,6 +247,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         What::Settings(p) => settings::draw(ui, *p),
         What::Welcome(n) => welcome::draw(ui, *n),
+        What::Files => files::draw(ui),
     }
 }
 
@@ -244,8 +260,10 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Clips => clips::body(ui),
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),
+        What::Files => files::body(ui),
+        What::Menu(Menu::FileOpenWith(p)) => files::open_with_body(ui, p),
         What::Update => update::body(ui),
-        What::Widget(_) | What::Weather | What::Windows(_) => widgets::body(ui, w),
+        What::Widget(_) | What::DesktopWidget(_) | What::Weather | What::Windows(_) => widgets::body(ui, w),
         _ => {}
     }
 }

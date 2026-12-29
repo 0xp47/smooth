@@ -74,9 +74,13 @@ fn main() {
                 guard::ended(pid, Duration::from_secs(10));
             }
         }
+        "--files" => {
+            let _ = win::call(win::Call::Files);
+        }
         "--install" => end(install::install()),
         "--uninstall" => end(install::uninstall()),
         "--claude-statusline" => install::claude_line(),
+        "--gemini-statusline" => install::gemini_line(),
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),
         other => {

@@ -33,7 +33,12 @@ fn wrong(m: impl std::fmt::Display) -> Error {
 
 pub fn autostart() -> bool {
     let off = util::reg_bytes(HKEY_CURRENT_USER, APPROVED, APP).is_some_and(|b| b.first().is_some_and(|b| b & 1 != 0));
-    !off && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some()
+    if off {
+        return false;
+    }
+    let Some(cmd) = util::reg_text(HKEY_CURRENT_USER, RUN, APP) else { return false };
+    let path = cmd.trim().strip_prefix('"').and_then(|s| s.split('"').next()).unwrap_or_else(|| cmd.split_whitespace().next().unwrap_or(""));
+    !path.is_empty() && Path::new(path).is_file()
 }
 pub fn set_autostart(on: bool) -> Done {
     util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
@@ -299,6 +304,30 @@ pub fn claude_line() {
     let mut out = v.pointer("/model/display_name").and_then(|m| m.as_str()).unwrap_or("Claude").to_string();
     for w in plan.iter().flat_map(|p| &p.windows) {
         out += &format!(" · {} {:.0}% {what}", if w.length < 86400 { "5h" } else { "7d" }, ai.shown(w.used / 100.0) * 100.0);
+    }
+    println!("{out}");
+}
+
+/// Pipe Gemini quota/status JSON into Smooth so it shows under AI limits.
+pub fn gemini_line() {
+    let mut json = String::new();
+    let _ = std::io::stdin().read_to_string(&mut json);
+    let plan = smooth_core::usage::gemini(&json, util::now());
+    if plan.is_some() {
+        let _ = write_atomic(&crate::jobs::gemini_file(), json.as_bytes());
+    }
+    let ai = smooth_core::config::Config::load(&crate::app::file("config.toml")).ai;
+    let what = if ai.count == smooth_core::config::Count::Left { "left" } else { "used" };
+    let mut out = plan.as_ref().map_or("Gemini", |p| p.name.as_str()).to_string();
+    for w in plan.iter().flat_map(|p| &p.windows) {
+        let tag = if !w.label.is_empty() {
+            w.label.as_str()
+        } else if w.length < 86400 {
+            "5h"
+        } else {
+            "7d"
+        };
+        out += &format!(" · {tag} {:.0}% {what}", ai.shown(w.used / 100.0) * 100.0);
     }
     println!("{out}");
 }

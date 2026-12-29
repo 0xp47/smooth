@@ -51,8 +51,9 @@ pub fn draw(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
     a.h += 4.0;
     let mut head = a.cut_top(HEAD);
-    ui.icon_button(rect(head.right() - 26.0, head.y - 4.0, 30.0, 30.0), g::CLOSE, tr("Close"), Act::Close);
-    head.cut_right(34.0);
+    ui.icon_button(rect(head.right() - 26.0, head.y - 4.0, 30.0, 30.0), g::CLOSE, tr("Close"), Act::Close).tip = Some(tr("Close").into());
+    ui.icon_button(rect(head.right() - 58.0, head.y - 4.0, 30.0, 30.0), g::MINIMIZE, tr("Minimize"), Act::Close).tip = Some(tr("Minimize").into());
+    head.cut_right(66.0);
     mark(ui, head.cut_left(40.0).center(38.0, 38.0));
     head.cut_left(14.0);
     let own = Version::own();

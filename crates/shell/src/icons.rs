@@ -15,10 +15,22 @@ pub const FACE: &str = "face:";
 /// Pictures to look at closely: only a few of them are kept.
 pub const BIG: &str = "big:";
 
+/// The current Windows user's profile picture.
+pub const USER: &str = "user:avatar";
+
 /// Slow; runs on a worker thread. `window` is one of the app's, if it has any.
 pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
+    if key == USER {
+        return smooth_platform::util::user_picture().and_then(|p| image::load(&p, 128).ok());
+    }
     if let Some(p) = key.strip_prefix("preview:") {
         return apps::preview(p, 256);
+    }
+    if let Some(ext) = key.strip_prefix("ext:") {
+        return smooth_platform::fs::file_icon(&format!(".{ext}"), true, 48);
+    }
+    if let Some(p) = key.strip_prefix("ficon:") {
+        return smooth_platform::fs::file_icon(p, false, 48);
     }
     if let Some(p) = key.strip_prefix(BIG) {
         return image::load(p, crate::jobs::BIG).ok().or_else(|| apps::preview(p, 256));

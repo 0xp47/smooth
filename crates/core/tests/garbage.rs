@@ -91,6 +91,7 @@ fn plan_limits() {
     feed(&[r#"{"rate_limits":{"five_hour":{"used_percentage":58.2,"resets_at":1782300000},"seven_day":{"used_percentage":34,"resets_at":1782900000}},"model":{"display_name":"x"}}"#], |t| {
         usage::claude(t, 1_782_290_000).into_iter().for_each(look)
     });
+    feed(&[r#"{"buckets":[{"modelId":"gemini-2.5-pro","remainingFraction":0.6,"resetTime":"2026-12-30T00:00:00Z"}]}"#], |t| usage::gemini(t, 1_782_290_000).into_iter().for_each(look));
     feed(&[r#"{"version":2,"samples":[{"t":1782280000000,"org":"x","u":{"fh":9,"sd":28}},{"t":1782289000000,"org":"x","u":{"fh":12,"sd":28}}]}"#], |t| {
         usage::claude_app(t, 1_782_290_000).into_iter().for_each(look)
     });

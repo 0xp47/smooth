@@ -253,10 +253,12 @@ pub fn t3(json: &str) -> Option<Plan> {
     let maker = match driver {
         "claudeAgent" => "Claude".into(),
         "opencode" => "OpenCode".into(),
+        "gemini" | "geminiCli" | "geminiAgent" => "Gemini".into(),
         d => crate::i18n::capital(d),
     };
     let id = match instance {
         "claudeAgent" => "claude",
+        "gemini" | "geminiCli" | "geminiAgent" => "gemini",
         "" => driver,
         i => i,
     };
@@ -271,6 +273,127 @@ pub fn t3(json: &str) -> Option<Plan> {
         seen: limits.get("checkedAt").and_then(moment).unwrap_or(0),
         spare: limits.pointer("/resetCredits/availableCount").and_then(Value::as_u64).unwrap_or(0) as u32,
     })
+}
+
+/// Limits left on disk by Gemini CLI, Antigravity, or a local Gemini quota file.
+/// Accepts Cloud Code Assist `buckets`, `quotas`/`models`, `rate_limits`, `usageLimits`, or Smooth's `windows` format.
+pub fn gemini(json: &str, seen: i64) -> Option<Plan> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let seen = v.get("seen").or_else(|| v.get("checkedAt")).or_else(|| v.get("updated_at")).and_then(moment).unwrap_or(seen);
+    let name = v.get("name").or_else(|| v.get("displayName")).and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("Gemini").to_string();
+
+    let parse_used = |w: &Value| -> Option<f32> {
+        if let Some(frac) = num(w, &["remainingFraction", "remaining_fraction"]) {
+            return Some(((1.0 - frac) * 100.0).clamp(0.0, 100.0) as f32);
+        }
+        if let Some(rem) = num(w, &["remainingPercent", "remainingPercentage", "remaining_percent", "remaining_percentage"]) {
+            return Some((100.0 - rem).clamp(0.0, 100.0) as f32);
+        }
+        if let Some(used) = num(w, &["usedPercent", "used_percent", "used_percentage"]) {
+            return Some(used.clamp(0.0, 100.0) as f32);
+        }
+        let u = num(w, &["used"])?;
+        let of = num(w, &["of", "limit"]).filter(|o| *o > 0.0).unwrap_or(100.0);
+        Some((u / of * 100.0).clamp(0.0, 100.0) as f32)
+    };
+    let parse_reset = |w: &Value| -> i64 {
+        w.get("resetTime")
+            .or_else(|| w.get("resetsAt"))
+            .or_else(|| w.get("resets_at"))
+            .or_else(|| w.get("reset_at"))
+            .and_then(moment)
+            .or_else(|| num(w, &["resets_in_seconds", "resetInSeconds"]).map(|t| seen + secs(t)))
+            .unwrap_or(0)
+    };
+
+    let mut windows: Vec<Window> = vec![];
+
+    // 1. Gemini CLI / Cloud Code Assist `buckets` array (or `quotas` / `models` array).
+    if let Some(arr) = v.get("buckets").or_else(|| v.get("quotas")).or_else(|| v.get("models")).and_then(Value::as_array) {
+        for item in arr {
+            let Some(used) = parse_used(item) else { continue };
+            let raw_label = item.get("label").or_else(|| item.get("modelId")).or_else(|| item.get("model")).or_else(|| item.get("name")).and_then(Value::as_str).unwrap_or_default();
+            let label = gemini_label(raw_label);
+            let resets_at = parse_reset(item);
+            let len = num(item, &["minutes", "windowDurationMins", "window_minutes"]).map(|m| length(Some(m))).unwrap_or(DAY);
+            // Multiple token types for the same model (e.g. REQUESTS + TOKENS): keep the fuller bucket.
+            if let Some(prev) = windows.iter_mut().find(|w| w.label == label) {
+                if used > prev.used {
+                    prev.used = used;
+                    if resets_at > 0 {
+                        prev.resets_at = resets_at;
+                    }
+                }
+            } else {
+                windows.push(Window { label, used, resets_at, length: len });
+            }
+        }
+    }
+
+    // 2. Object map of model -> quota (`{"quotas": {"gemini-2.5-pro": {...}}}`).
+    if windows.is_empty() {
+        if let Some(map) = v.get("quotas").or_else(|| v.get("models")).and_then(Value::as_object) {
+            for (k, item) in map {
+                let Some(used) = parse_used(item) else { continue };
+                let label = gemini_label(k);
+                let resets_at = parse_reset(item);
+                let len = num(item, &["minutes", "windowDurationMins", "window_minutes"]).map(|m| length(Some(m))).unwrap_or(DAY);
+                windows.push(Window { label, used, resets_at, length: len });
+            }
+        }
+    }
+
+    // 3. `rate_limits` object (five_hour / daily / seven_day / primary / secondary).
+    if windows.is_empty() {
+        if let Some(limits) = v.get("rate_limits").and_then(Value::as_object) {
+            for (k, default_len) in [("five_hour", 5 * 3600), ("primary", 5 * 3600), ("daily", DAY), ("seven_day", 7 * DAY), ("secondary", 7 * DAY)] {
+                let Some(w) = limits.get(k).filter(|x| x.is_object()) else { continue };
+                let Some(used) = parse_used(w) else { continue };
+                let resets_at = parse_reset(w);
+                let len = num(w, &["minutes", "windowDurationMins", "window_minutes"]).map(|m| length(Some(m))).unwrap_or(default_len);
+                windows.push(Window { label: String::new(), used, resets_at, length: len });
+            }
+        }
+    }
+
+    // 4. `windows` or `usageLimits.windows` (Smooth native format or T3 cache format).
+    if windows.is_empty() {
+        let arr = v.get("windows").or_else(|| v.pointer("/usageLimits/windows")).and_then(Value::as_array);
+        if let Some(arr) = arr {
+            for item in arr {
+                let Some(used) = parse_used(item) else { continue };
+                let raw = item.get("label").and_then(Value::as_str).unwrap_or_default();
+                let label = if ["", "Session", "Weekly", "Monthly", "Overall"].contains(&raw) { String::new() } else { raw.into() };
+                let resets_at = parse_reset(item);
+                let len = num(item, &["minutes", "windowDurationMins", "window_minutes"]).map(|m| length(Some(m))).unwrap_or(0);
+                windows.push(Window { label, used, resets_at, length: len });
+            }
+        }
+    }
+
+    (!windows.is_empty()).then(|| Plan { id: "gemini".into(), name, maker: "Gemini".into(), windows, seen, spare: 0 })
+}
+
+/// Turn raw Gemini model IDs (`gemini-2.5-pro-preview`) into concise readable labels (`Gemini 2.5 Pro`).
+fn gemini_label(raw: &str) -> String {
+    let s = raw.trim();
+    if s.is_empty() || ["Session", "Weekly", "Monthly", "Overall", "Daily"].contains(&s) {
+        return String::new();
+    }
+    if !s.contains('-') {
+        return s.into();
+    }
+    s.split('-')
+        .filter(|p| !p.is_empty() && !matches!(p.to_ascii_lowercase().as_str(), "preview" | "exp" | "latest" | "001" | "002"))
+        .map(|p| {
+            let mut cs = p.chars();
+            match cs.next() {
+                Some(c) if c.is_ascii_alphabetic() => format!("{}{}", c.to_ascii_uppercase(), cs.as_str()),
+                _ => p.to_string(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Numbers somebody writes down for us: one account, a list of them, or `{"accounts": […]}`.
@@ -483,5 +606,32 @@ mod tests {
     #[test]
     fn says_it_once() {
         assert_eq!([turn(89.0, 91.0), turn(91.0, 95.0), turn(95.0, 89.0), turn(95.0, 0.0), turn(0.0, 10.0)], [Some(Turn::NearlyOut), None, None, Some(Turn::Fresh), None]);
+    }
+    #[test]
+    fn reads_gemini_buckets_and_native_windows() {
+        let buckets = r#"{"buckets":[
+            {"modelId":"gemini-2.5-pro","tokenType":"REQUESTS","remainingFraction":0.72,"resetTime":"1970-01-02T00:00:00Z"},
+            {"modelId":"gemini-2.5-pro","tokenType":"TOKENS","remainingFraction":0.60,"resetTime":"1970-01-02T00:00:00Z"},
+            {"modelId":"gemini-2.5-flash","remainingFraction":0.95,"resetTime":"1970-01-02T00:00:00Z"}
+        ]}"#;
+        let p = gemini(buckets, 100).unwrap();
+        assert_eq!((p.id.as_str(), p.name.as_str(), p.maker.as_str(), p.windows.len()), ("gemini", "Gemini", "Gemini", 2));
+        assert_eq!(p.windows[0].label, "Gemini 2.5 Pro");
+        assert!((p.windows[0].used - 40.0).abs() < 1e-3);
+        assert_eq!(p.windows[0].resets_at, DAY);
+        assert_eq!(p.windows[1].label, "Gemini 2.5 Flash");
+        assert!((p.windows[1].used - 5.0).abs() < 1e-3);
+
+        let native = r#"{"name":"Antigravity","windows":[{"label":"Gemini weekly","used":11.76,"of":100,"resets_at":"1970-01-08T00:00:00Z","minutes":10080},{"label":"Gemini 5h","used":44.83,"of":100,"resets_at":"1970-01-01T05:00:00Z","minutes":300}]}"#;
+        let p2 = gemini(native, 200).unwrap();
+        assert_eq!((p2.id.as_str(), p2.name.as_str(), p2.maker.as_str(), p2.windows.len()), ("gemini", "Antigravity", "Gemini", 2));
+        assert!((p2.windows[1].used - 44.83).abs() < 1e-2);
+
+        let rate = r#"{"rate_limits":{"five_hour":{"used_percentage":25,"resets_at":500},"seven_day":{"used_percentage":60,"resets_at":900}}}"#;
+        let p3 = gemini(rate, 10).unwrap();
+        assert_eq!(p3.windows, [win(25.0, 500, 18000), win(60.0, 900, 7 * DAY)]);
+
+        assert_eq!(gemini(r#"{"buckets":[{"modelId":"gemini-2.5-pro","remainingFraction":"NaN"}]}"#, 0), None);
+        assert_eq!(gemini("{}", 0), None);
     }
 }

@@ -2,10 +2,11 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, DateShows, Hide, Island};
+use smooth_core::config::{Agents, AppsOn, Config, DateShows, DesktopWidget, Hide, Island, WidgetPlace};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
+use smooth_core::files::{Drive, Entry, FileClipboard, FileView, FilterKind, HomeTab, Location, SortBy, TabState};
 use smooth_core::habits::Habits;
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
@@ -47,6 +48,10 @@ pub enum What {
     Tip(String),
     Settings(Page),
     Welcome(u8),
+    /// Smooth glass file manager.
+    Files,
+    /// Persistent floating glass widget on the desktop (AI limits or GitHub).
+    DesktopWidget(DesktopWidget),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,11 +85,64 @@ pub enum Menu {
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
+    /// Right-click menu on the Windows desktop.
+    Desktop(i32, i32),
+    /// Smooth glass "More options" submenu opened from the desktop menu.
+    DesktopMore(i32, i32),
+    /// Smooth glass right-click menu on a file, folder, or shortcut on the Windows desktop (`path`, `is_dir`).
+    DesktopItem(String, bool),
+    /// Right-click menu on a floating desktop widget.
+    DesktopWidget(DesktopWidget),
+    /// Right-click menu on a file or folder inside the Smooth file manager (`path`, `is_dir`).
+    FileEntry(String, bool),
+    /// Right-click menu on a drive in sidebar or This PC.
+    FilesDrive(String),
+    /// Right-click menu on This PC in sidebar or Desktop.
+    FilesThisPc,
+    /// Right-click menu on virtual sidebar places (Home, Gallery, Network, Linux).
+    FilesNavPlace(smooth_core::files::Location),
+    /// Right-click menu on Recycle Bin in sidebar.
+    RecycleBin,
+    /// Right-click menu on a Recycle Bin item (`$R*` payload path).
+    RecycleEntry(String),
+    /// Right-click menu on a file manager tab.
+    FilesTab(usize),
+    /// Right-click menu on empty space inside a folder in Smooth Files.
+    FilesBlank,
+    /// Toolbar dropdown menus inside Smooth Files.
+    FilesNew,
+    FilesSort,
+    FilesView,
+    FilesFilter,
+    /// Smooth glass Properties dialog for a file, folder, or drive.
+    FileProps(String),
+    /// Smooth glass "Open with" app picker dialog for a file.
+    FileOpenWith(String),
+    /// Smooth glass confirmation dialog for destructive file operations.
+    FileConfirm(FileConfirm),
+    /// Smooth glass Display settings dialog (brightness, night light, dark mode, refresh rate, scale).
+    DisplaySettings,
+}
+
+impl Menu {
+    /// Whether this menu is a centered interactive glass dialog rather than a popup context menu.
+    pub fn is_dialog(&self) -> bool {
+        matches!(self, Menu::FileProps(_) | Menu::FileOpenWith(_) | Menu::FileConfirm(_) | Menu::DisplaySettings)
+    }
+}
+
+/// Destructive file operation awaiting confirmation in Smooth's glass dialog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileConfirm {
+    PermanentDelete(Vec<String>),
+    EmptyRecycleBin,
+    RecyclePurge(Vec<String>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     General,
+    System,
     Look,
     Bar,
     /// What the islands are and show.
@@ -96,14 +154,29 @@ pub enum Page {
     Search,
     Alerts,
     Keys,
-    Ai,
+    Dev,
     Feeds,
     Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 14] =
-        [Page::General, Page::Look, Page::Bar, Page::Islands, Page::Apps, Page::Home, Page::Quick, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 15] = [
+        Page::General,
+        Page::System,
+        Page::Look,
+        Page::Bar,
+        Page::Islands,
+        Page::Apps,
+        Page::Home,
+        Page::Quick,
+        Page::Search,
+        Page::Alerts,
+        Page::Keys,
+        Page::Dev,
+        Page::Feeds,
+        Page::Privacy,
+        Page::About,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -133,6 +206,16 @@ pub enum Field {
     Clips,
     /// The search in the settings.
     Find,
+    /// Direct address entry in Smooth Files.
+    FilesPath,
+    /// Search box inside Smooth Files.
+    FilesSearch,
+    /// Inline rename box inside Smooth Files.
+    FilesRename,
+    /// Editable filename inside Smooth's glass Properties dialog.
+    PropsName,
+    /// App filter box inside Smooth's glass "Open with" dialog.
+    OpenWithSearch,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -164,7 +247,6 @@ pub type Change = Rc<dyn Fn(&mut Config)>;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Claude {
     Off,
-    App,
     Code,
 }
 
@@ -175,6 +257,8 @@ pub enum Act {
     Open(What),
     Toggle(What),
     Close,
+    /// Minimize the active persistent Smooth window (Files / Settings) without losing its open tabs or state.
+    MinimizeSheet,
     App(String),
     Windows(String),
     Launch(String),
@@ -188,10 +272,12 @@ pub enum Act {
     ChooseIcon(String),
     ResetIcon(String),
     CloseApp(String),
+    MinimizeApp(String),
     EndTask(String),
     EndProcess(u32),
     Window(isize),
     ShowDesktop,
+    MinimizeWindow(isize),
     CloseWindow(isize),
     Media(os::media::Cmd),
     Timer(i64),
@@ -279,6 +365,66 @@ pub enum Act {
     ColorPicker,
     Quit,
     RestartExplorer,
+    // File manager & desktop right-click actions.
+    FilesNav(Location),
+    FilesBack,
+    FilesForward,
+    FilesUp,
+    FilesRefresh,
+    FilesTabNew,
+    FilesTabOpen(Location),
+    FilesTabSwitch(usize),
+    FilesTabClose(usize),
+    FilesTabDuplicate(usize),
+    FilesTabCloseOthers(usize),
+    FilesSelect(String),
+    FilesClearSelection,
+    FilesActivate(String, bool),
+    FilesOpenWith(String),
+    FilesLaunchWith(String, String),
+    FilesWindowsOpenWith(String),
+    FilesDuplicate(String),
+    FilesCompress(Vec<String>),
+    FilesExtract(String, bool),
+    FilesRecycleRestore(Vec<String>),
+    FilesRecycleEmpty,
+    FilesRecyclePurge(Vec<String>),
+    FilesConfirm(FileConfirm),
+    FilesEditPath(bool),
+    FilesNewFolder(Option<String>),
+    FilesNewFile(Option<String>),
+    FilesCut(Vec<String>),
+    FilesCopy(Vec<String>),
+    FilesPaste(Option<String>),
+    FilesRenameStart(String),
+    /// Open Smooth's glass Properties dialog with the name field focused for quick renaming (e.g. from Desktop).
+    FilesRenameDialog(String),
+    FilesDelete(Vec<String>, bool),
+    FilesSort(SortBy),
+    FilesSortDir,
+    FilesView(FileView),
+    FilesFilter(FilterKind),
+    FilesToggleHidden,
+    FilesToggleDetails,
+    FilesToggleSection(u8),
+    FilesHomeTab(HomeTab),
+    FilesPin(String),
+    FilesMaximize,
+    FilesTerminal(String),
+    FilesCmd(String),
+    FilesExplorer(String),
+    FilesProperties(String),
+    FilesWindowsProps(String),
+    FilesSetAttr(String, bool, bool),
+    CloseMenu,
+    SetWidgetPlace(DesktopWidget, WidgetPlace),
+    ResetWidgetPos(DesktopWidget),
+    OpenDisplaySettings,
+    /// Open Smooth's glass "This PC" / System Properties dialog.
+    OpenSystemProps,
+    SelectDisplay(usize),
+    SetRefreshRate(String, u32),
+    DesktopRefresh,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -506,6 +652,12 @@ pub struct State {
     pub bars: Vec<isize>,
     /// All that are connected, the main one first, with a bar or without.
     pub displays: Vec<Display>,
+    /// Detailed live display info for Smooth's glass Display settings dialog.
+    pub display_infos: Vec<os::util::DisplayInfo>,
+    /// Cached device specifications for Smooth's glass "This PC" Properties dialog.
+    pub system_info: Option<os::util::SystemInfo>,
+    /// Selected monitor index inside the Display settings dialog.
+    pub display_pick: usize,
     /// The one the settings are changed for, if not for all of them.
     pub only: Option<String>,
     /// Where the slider for the size is, until everything is that large.
@@ -516,6 +668,103 @@ pub struct State {
     pub installed: bool,
     /// How far the settings were moved from the middle of the screen.
     pub settings_at: (f32, f32),
+    /// Live state of the glass file manager.
+    pub files: FilesState,
+}
+
+/// Runtime state of the Smooth file manager.
+pub struct FilesState {
+    pub tabs: Vec<TabState>,
+    pub active: usize,
+    pub entries: Vec<Entry>,
+    pub recent: Vec<Entry>,
+    pub pinned_entries: Vec<Entry>,
+    pub drives: Vec<Drive>,
+    pub known: Vec<(String, String, String)>,
+    pub wsl: Vec<(String, String)>,
+    pub recycle_count: u64,
+    pub home_dir: String,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub sort: SortBy,
+    pub asc: bool,
+    pub filter: FilterKind,
+    pub clip: Option<FileClipboard>,
+    pub editing_path: bool,
+    pub renaming: Option<String>,
+    pub pending_rename: Option<String>,
+    pub preview_path: Option<String>,
+    pub preview_text: Option<String>,
+    pub folder_info: Option<(usize, usize)>,
+    pub status_msg: Option<(String, Instant)>,
+    pub props: Option<os::fs::FileProps>,
+    pub props_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    pub open_with: Vec<os::fs::OpenWithApp>,
+    pub quick_open: bool,
+    pub fav_open: bool,
+    pub pc_open: bool,
+    pub maximized: bool,
+    pub at: (f32, f32),
+    pub size: (f32, f32),
+    pub last_click: Option<(String, Instant)>,
+    pub turn: u64,
+}
+
+impl FilesState {
+    pub fn new(w: f32, h: f32) -> Self {
+        Self {
+            tabs: vec![TabState::new(Location::Home)],
+            active: 0,
+            entries: vec![],
+            recent: vec![],
+            pinned_entries: vec![],
+            drives: vec![],
+            known: vec![],
+            wsl: vec![],
+            recycle_count: 0,
+            home_dir: os::fs::home_dir(),
+            loading: false,
+            error: None,
+            sort: SortBy::Name,
+            asc: true,
+            filter: FilterKind::All,
+            clip: None,
+            editing_path: false,
+            renaming: None,
+            pending_rename: None,
+            preview_path: None,
+            preview_text: None,
+            folder_info: None,
+            status_msg: None,
+            props: None,
+            props_cancel: None,
+            open_with: vec![],
+            quick_open: true,
+            fav_open: true,
+            pc_open: true,
+            maximized: false,
+            at: (0.0, 0.0),
+            size: (w, h),
+            last_click: None,
+            turn: 0,
+        }
+    }
+    pub fn tab(&self) -> &TabState {
+        &self.tabs[self.active.min(self.tabs.len().saturating_sub(1))]
+    }
+    pub fn tab_mut(&mut self) -> &mut TabState {
+        let i = self.active.min(self.tabs.len().saturating_sub(1));
+        &mut self.tabs[i]
+    }
+    pub fn location(&self) -> &Location {
+        &self.tab().location
+    }
+    pub fn selected(&self) -> &[String] {
+        &self.tab().selected
+    }
+    pub fn current_dir(&self) -> Option<&str> {
+        self.location().as_path()
+    }
 }
 
 /// A screen, as the settings list it.
@@ -553,6 +802,7 @@ impl State {
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
+        let (fw, fh) = (cfg.files.width, cfg.files.height);
         State {
             pal: Palette::new(true, accent, cfg.look.tint),
             cfg,
@@ -638,12 +888,16 @@ impl State {
             main: 0,
             bars: vec![],
             displays: vec![],
+            display_infos: vec![],
+            system_info: None,
+            display_pick: 0,
             only: None,
             size: None,
             claude_ready: false,
             autostart: false,
             installed: false,
             settings_at: (0.0, 0.0),
+            files: FilesState::new(fw, fh),
         }
     }
     pub fn today(&self) -> Date {

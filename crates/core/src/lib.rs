@@ -8,6 +8,7 @@ pub mod config;
 pub mod date;
 pub mod edit;
 pub mod feeds;
+pub mod files;
 pub mod flow;
 pub mod habits;
 pub mod hush;
