@@ -1759,9 +1759,15 @@ fn about(l: &mut List) {
         (_, Some(r)) => l.button(&title, &tr("Smooth {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
         (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
         (Stage::Failed(e), _) => l.button(&title, e, tr("Look again"), Act::LookForUpdate),
-        (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
+        (Stage::Rest, None) if u.looked.is_some() => l.button(
+            &title,
+            &format!("{} · {}", if u.release.is_some() { tr("This is the newest version") } else { tr("No compatible fork release found") }, last()),
+            tr("Look again"),
+            Act::LookForUpdate,
+        ),
         (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
     }
+    l.note("Update channel: 0xp47/smooth");
     l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
     l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
     l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);

@@ -573,6 +573,44 @@ pub fn validate_name(name: &str) -> bool {
     )
 }
 
+/// Only literal, absolute Windows item paths may reach a destructive shell operation.
+pub fn is_safe_delete_path(path: &str) -> bool {
+    let p = path.replace('/', "\\");
+    let p = p.trim_end_matches('\\');
+    let parts: Vec<_> = p.split('\\').collect();
+    let drive = parts.first().is_some_and(|c| c.len() == 2 && c.as_bytes()[0].is_ascii_alphabetic() && c.as_bytes()[1] == b':');
+    let start = if drive {
+        if !path.as_bytes().get(2).is_some_and(|c| matches!(*c, b'\\' | b'/')) {
+            return false;
+        }
+        1
+    } else if p.starts_with(r"\\") {
+        // UNC names must name an item below the server/share, never the share itself.
+        if parts.len() < 5 || parts[2] == "?" || parts[2] == "." {
+            return false;
+        }
+        2
+    } else {
+        return false;
+    };
+    parts.len() > start && parts[start..].iter().all(|c| !c.is_empty() && *c == c.trim() && validate_name(c))
+}
+
+/// A physical Recycle Bin payload is exactly one $R item inside a drive's SID folder.
+pub fn is_recycle_payload(path: &str) -> bool {
+    if !is_safe_delete_path(path) {
+        return false;
+    }
+    let p = path.replace('/', "\\");
+    let parts: Vec<_> = p.split('\\').collect();
+    if parts.len() != 4 || parts[0].len() != 2 || !parts[1].eq_ignore_ascii_case("$Recycle.Bin") {
+        return false;
+    }
+    let sid = parts[2];
+    let suffix = parts[3].strip_prefix("$R");
+    sid.starts_with("S-1-") && sid[4..].split('-').all(|x| !x.is_empty() && x.bytes().all(|c| c.is_ascii_digit())) && suffix.is_some_and(|x| !x.is_empty())
+}
+
 /// Whether an extension is an archive Smooth can extract natively via Windows `tar.exe`.
 pub fn is_archive(ext: &str) -> bool {
     matches!(ext.to_ascii_lowercase().as_str(), "zip" | "tar" | "tgz" | "gz")
@@ -686,15 +724,18 @@ pub fn parse_recycle_header(bytes: &[u8]) -> Option<(u64, i64, String)> {
     let raw = match version {
         2 => {
             let chars = u32::from_le_bytes(bytes[24..28].try_into().ok()?) as usize;
-            let end = (28 + chars.saturating_mul(2)).min(bytes.len());
+            let end = 28usize.checked_add(chars.checked_mul(2)?)?;
+            if chars == 0 || end > bytes.len() {
+                return None;
+            }
             &bytes[28..end]
         }
-        1 => &bytes[24..bytes.len().min(544)],
+        1 if bytes.len() >= 544 => &bytes[24..544],
         _ => return None,
     };
-    let u16s: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&w| w != 0).collect();
-    let path = String::from_utf16_lossy(&u16s);
-    (!path.is_empty()).then_some((size, unix_utc, norm_path(&path)))
+    let u16s: Vec<u16> = raw.as_chunks::<2>().0.iter().copied().map(u16::from_le_bytes).take_while(|&w| w != 0).collect();
+    let path = String::from_utf16(&u16s).ok()?;
+    is_safe_delete_path(&path).then_some((size, unix_utc, norm_path(&path)))
 }
 
 /// Compact parent location text shown beneath Quick Access / Home items (e.g. `Desktop\ccsas\web-dashboard`).
@@ -809,6 +850,21 @@ mod tests {
             h.extend_from_slice(&w.to_le_bytes());
         }
         assert_eq!(parse_recycle_header(&h), Some((4096, 1_700_000_000, r"C:\Users\me\note.txt".into())));
+        assert_eq!(parse_recycle_header(&h[..h.len() - 2]), None);
+    }
+
+    #[test]
+    fn destructive_paths_and_bin_payloads_are_literal_items() {
+        for good in [r"C:\Users\me\note.txt", r"\\server\share\file.txt"] {
+            assert!(is_safe_delete_path(good), "{good}");
+        }
+        for bad in [r"C:\", r"C:relative", r"C:\test\..\file", r"C:\a\*", r"C:\a.txt:stream", r"\\server\share", r"\\?\C:\file", r"\\.\C:\file", "C:\\a\0b", r"C:\a\trailing."] {
+            assert!(!is_safe_delete_path(bad), "{bad}");
+        }
+        assert!(is_recycle_payload(r"C:\$Recycle.Bin\S-1-5-21-123\$Rabc.txt"));
+        for bad in [r"C:\Users\me\$Rabc.txt", r"C:\$Recycle.Bin\S-1-5-21-123\$R", r"C:\$Recycle.Bin\S-1-5-21-123\$Rabc\child", r"C:\$Recycle.Bin\unknown\$Rabc"] {
+            assert!(!is_recycle_payload(bad), "{bad}");
+        }
     }
 
     #[test]

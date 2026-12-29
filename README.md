@@ -1,17 +1,24 @@
 <p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
 <h1 align="center">Smooth</h1>
 <p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
-<p align="center"><a href="https://github.com/fursonek/smooth/releases/latest">Download</a> · <a href="https://discord.gg/ypYdthMUR6">Discord</a> · <a href="CHANGELOG.md">What is new</a></p>
+<p align="center"><a href="https://github.com/0xp47/smooth/releases/latest">Download this fork</a> · <a href="https://discord.gg/ypYdthMUR6">Upstream Discord</a> · <a href="CHANGELOG.md">What is new</a></p>
+
+This is the [0xp47/smooth fork](https://github.com/0xp47/smooth) of [fursonek/smooth](https://github.com/fursonek/smooth).
+The original developers and contributors retain their credit; this fork maintains its own changes, builds and release channel.
 
 ![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
 
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
+**Smooth Files:** Win+E and the explicit Smooth Files command open the fork's own file manager. Explorer windows started independently
+remain native and are never forcibly closed or captured. If a folder cannot be opened in Smooth Files, its error screen offers the native
+File Explorer fallback.
+
 > **State: 0.7, early.** It runs, and it is careful with your taskbar, but it is young, so expect
 > rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
 
-<p align="center"><a href="https://discord.gg/ypYdthMUR6"><img src="docs/images/discord.webp" width="100%" alt="Join us on Discord: get help, show your desktop, talk to the people who build it"></a></p>
+<p align="center"><a href="https://discord.gg/ypYdthMUR6"><img src="docs/images/discord.webp" width="100%" alt="Original Smooth community Discord"></a></p>
 
 ## What it does
 
@@ -163,7 +170,7 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Download `smooth.exe` from the [latest release](https://github.com/fursonek/smooth/releases/latest), or `smooth-arm64.exe` for a PC with
+Download this fork’s `smooth.exe` from the [latest release](https://github.com/0xp47/smooth/releases/latest), or `smooth-arm64.exe` for a PC with
 an ARM processor. It is one file:
 
 ```
@@ -178,7 +185,7 @@ The file is not signed, so Windows may warn about it the first time. To build it
 Visual Studio C++ build tools, and run `cargo build --release`; the program is then in `target\release`.
 
 **If Microsoft Defender calls it a trojan**, first check that your file is the published one. In PowerShell, this should print the sum
-that the [release page](https://github.com/fursonek/smooth/releases) shows next to the file:
+that the [release page](https://github.com/0xp47/smooth/releases) shows next to the file:
 
 ```
 (Get-FileHash .\smooth.exe -Algorithm SHA256).Hash
@@ -188,8 +195,9 @@ If it differs, do not run the file. If it is the same, you have the published fi
 a [suspected false alarm](https://www.microsoft.com/wdsi/filesubmission), with the name Defender gave. Names that end in `!ml` come from
 machine learning and not from a known virus, but only Microsoft can take the detection back. Please leave Defender switched on.
 
-From 0.6.0 on, each release also carries a proof that GitHub built it from this source:
-`gh attestation verify smooth.exe -R fursonek/smooth`.
+Fork releases built by this workflow carry GitHub build provenance. Verify the executable against this repository:
+`gh attestation verify smooth.exe -R 0xp47/smooth`. This is a separate provenance check from the updater's SHA-256 integrity check.
+The original upstream project remains independently maintained; upstream builds are not fork updates.
 
 `--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it, with everything it added elsewhere. Settings, to-dos and the rest live in
 `%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand, and a change counts as soon as the file is saved. They are only deleted if you say so.
@@ -197,8 +205,11 @@ From 0.6.0 on, each release also carries a proof that GitHub built it from this 
 
 Needs Windows 11, on x64 or ARM64. It is made on build 26300 and used on others.
 
-**Updates** come from inside. When there is a new version, the pill says so; a click shows what is new, and *Update now* brings
-it. Smooth is back within a second or two, with the timer still running. If the new version does not start, the old one takes its place
+**Updates** come from [this fork's releases](https://github.com/0xp47/smooth/releases) only. When there is a newer fork version, the pill
+says so; a click shows what is new, and *Update now* brings it. Smooth checks the exact release and architecture, the published SHA-256 and
+file size, and the candidate's fork-specific update identity before replacing anything. There is no fallback to upstream. Existing
+builds that still used the upstream updater must be replaced manually with a verified fork build once; until then, do not accept their
+upstream update prompts. Smooth is back within a second or two, with the timer still running. If the new version does not start, the old one takes its place
 again. Nothing is installed without that click, and *Settings → About* has a switch to stop looking.
 
 ## What it costs
@@ -225,7 +236,7 @@ else talks to the network only once you switch it on:
 
 | | |
 |---|---|
-| New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
+| New versions | nothing about you or your computer, to [this fork’s releases on GitHub](https://github.com/0xp47/smooth/releases) |
 | Weather, and the air if you ask for it | what you type to find your town, then its coordinates (or those of where you are, to about a kilometre, if you choose that), to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
@@ -233,8 +244,11 @@ else talks to the network only once you switch it on:
 | AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Smooth start them |
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
-pin one. The clipboard list, pictures included, is a folder on your computer and nothing else, encrypted for your Windows account; a picture
-you drag out or open is an ordinary file from then on. The list can be switched off, and
+pin one. The clipboard list, pictures included, stays on your computer, encrypted for your Windows account even with a custom
+`SMOOTH_HOME`. Valid legacy plaintext is migrated after successful encryption. If Windows cannot decrypt or encrypt it, Smooth
+preserves the existing data rather than replacing it with plaintext or an empty history. Opening or dragging a stored picture explicitly
+creates an ordinary temporary export, not a decrypted history file; exports older than 24 hours are cleaned on startup. Files you
+save elsewhere are yours to manage. The list can be switched off, and
 leaves out what password managers mark as private, and text that looks like an access key. AI plan limits come from files T3 Code, the Claude app, Codex and, if you
 switch it on, Orca keep on your computer and from the status line of Claude Code, which you can connect and disconnect in the settings. If you allow it there, Smooth
 also starts Claude Code and Codex now and then, hidden, to ask them how much is left. They use their own sign-in; Smooth never signs in anywhere,

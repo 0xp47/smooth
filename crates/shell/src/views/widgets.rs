@@ -564,7 +564,11 @@ fn group(ui: &mut Ui, r: Rect, group: &[&Plan]) {
         }
         for pair in p.windows.chunks(2) {
             for (w, r) in pair.iter().zip(q.cut_top(PAIR).columns(2, 14.0)) {
-                let w = w.current(now);
+                let Some(w) = p.display_window(w, now) else {
+                    ui.text(&window_name(w), r, 12.5, 400, c.dim);
+                    ui.right("—", r, 12.5, 600, c.faint);
+                    continue;
+                };
                 let v = w.used / 100.0;
                 let mut t = rect(r.x, r.y, r.w, 20.0);
                 // There is no room to say when it will be over, only that it will be too early.
@@ -643,7 +647,9 @@ fn plan_compact(ui: &mut Ui, mut q: Rect, p: &Plan) {
     let ring_col = load_color(&c, main_v);
     let ring_cy = ring_box.cy();
     ui.p.circle(ring_box.cx(), ring_cy, 15.5, ring_col.alpha(if c.dark { 0.13 } else { 0.09 }));
-    ui.p.ring(ring_box.cx(), ring_cy, 19.0, 3.5, main_shown, ring_col, load_track(&c, main_v));
+    if main_w.is_some() {
+        ui.p.ring(ring_box.cx(), ring_cy, 19.0, 3.5, main_shown, ring_col, load_track(&c, main_v));
+    }
     let app = plan_app(st, p);
     let icon_r = rect(ring_box.cx() - 10.0, ring_cy - 10.0, 20.0, 20.0);
     match app {
@@ -670,7 +676,11 @@ fn plan_compact(ui: &mut Ui, mut q: Rect, p: &Plan) {
     }
     for w in &p.windows {
         let mut l = main_area.cut_top(DESK_LIMIT);
-        let w = w.current(now);
+        let Some(w) = p.display_window(w, now) else {
+            ui.text(&window_name(w), l, 10.5, 500, c.dim);
+            ui.right("—", l, 11.0, 700, c.faint);
+            continue;
+        };
         let v = w.used / 100.0;
         let shown = st.cfg.ai.shown(v);
         let col = load_color(&c, v);

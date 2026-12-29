@@ -380,6 +380,11 @@ pub struct App {
     /// are on another virtual desktop.
     pub recent: Vec<isize>,
     // What was copied; see `clips`.
+    /// Unreadable/foreign-key history is never replaced by an empty list.
+    pub stash_locked: bool,
+    pub stash_revision: u64,
+    pub stash_gone: Vec<String>,
+    stash_save_warned: bool,
     pub pasting: Option<crate::clips::Pasting>,
     pub flight: Option<crate::clips::Flight>,
     pub shots: smooth_core::stash::ShotOffers,
@@ -412,8 +417,6 @@ pub struct App {
     dir_watch: Option<os::fs::DirWatch>,
     /// Whether the persistent Smooth window (`shown.sheet`, e.g. File Explorer) is currently minimized.
     pub sheet_minimized: bool,
-    /// Brief bypass window when the user explicitly clicks "Open in Windows Explorer".
-    pub allow_explorer_until: Option<Instant>,
     quit: bool,
 }
 
@@ -453,7 +456,13 @@ impl App {
         st.user = util::user_name();
         st.todos = store::load(&file(TODOS));
         st.own = store::load(&file(OWN));
-        st.stash = store::load_with(&file(STASH), vault::unseal);
+        let stash_locked = match store::load_protected(&file(STASH), vault::open_history, vault::seal) {
+            Ok(history) => {
+                st.stash = history;
+                false
+            }
+            Err(_) => true,
+        };
         st.stash.most = Some(st.cfg.feeds.remember);
         st.screen = store::load(&file(SCREEN));
         st.habits = store::load(&file(HABITS));
@@ -557,6 +566,10 @@ impl App {
             starting: vec![],
             switch_all: vec![],
             recent: vec![],
+            stash_locked,
+            stash_revision: 0,
+            stash_gone: vec![],
+            stash_save_warned: false,
             pasting: None,
             flight: None,
             shots: Default::default(),
@@ -576,7 +589,6 @@ impl App {
             pins_were: vec![],
             dir_watch: None,
             sheet_minimized: false,
-            allow_explorer_until: None,
             quit: false,
         };
         a.tidy();
@@ -584,7 +596,7 @@ impl App {
             a.unsaved.stash = true;
             a.after(Tick::Save, 1000);
         }
-        crate::clips::sweep(&a.st.stash);
+        crate::clips::sweep(&a.st.stash, !a.stash_locked, &a.link);
         a.look();
         a.windows();
         a.build()?;
@@ -593,6 +605,9 @@ impl App {
         a.take_over();
         // Everything else arrives while the bar is already there.
         a.banners();
+        if a.stash_locked {
+            a.clipboard_vault_failed();
+        }
         wins::watch(a.link.post(Msg::Windows));
         wins::watch_xbox(a.link.post(Msg::Xbox));
         os::privacy::watch(a.link.post(Msg::InUse));
@@ -1243,7 +1258,7 @@ impl App {
             }
             Ev::Shell(code, h) => self.shell(code, h),
             Ev::Clipboard => {
-                if self.st.cfg.feeds.clipboard {
+                if self.st.cfg.feeds.clipboard && !self.stash_locked {
                     let _ = self.to.clips.send(());
                 }
             }
@@ -1366,15 +1381,13 @@ impl App {
     }
 
     fn shell(&mut self, code: u32, h: isize) {
-        const CREATED: u32 = 1;
+        // Never close externally opened Explorer windows. Win+E and the explicit Smooth Files
+        // entry points are handled separately, so Windows Explorer is always a safe fallback.
         const ACTIVATED: [u32; 2] = [4, 0x8004];
         /// The title or the icon of a window is another one.
         const REDRAW: u32 = 6;
         const FLASH: u32 = 0x8006;
         const LANGUAGE: u32 = 8;
-        if code == CREATED && self.st.cfg.general.files_key && !self.run.trial && self.allow_explorer_until.is_none_or(|t| Instant::now() > t) && wins::is_explorer_window(h) {
-            jobs::steal_explorer(&self.link, h);
-        }
         if code == LANGUAGE {
             return self.look_at_keyboard();
         }
@@ -1729,6 +1742,8 @@ impl App {
                 self.dirty |= topic::APPS;
             }
             Msg::NotSaved(p) => self.not_saved(&p),
+            Msg::StashSaved(revision) => self.stash_saved(revision),
+            Msg::StashVaultFailed => self.clipboard_vault_failed(),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
@@ -2036,12 +2051,9 @@ impl App {
                     let id = s.m.id;
                     match icon {
                         None => self.open_menu(What::Menu(Menu::Desktop(x, y)), id, lx, ly),
-                        Some(name) => match smooth_platform::fs::resolve_desktop_item(&name) {
-                            Some(smooth_platform::fs::DesktopTarget::RecycleBin) => self.open_menu(What::Menu(Menu::RecycleBin), id, lx, ly),
-                            Some(smooth_platform::fs::DesktopTarget::ThisPc) => self.open_menu(What::Menu(Menu::FilesThisPc), id, lx, ly),
-                            Some(smooth_platform::fs::DesktopTarget::Item { path, is_dir }) => self.open_menu(What::Menu(Menu::DesktopItem(path, is_dir)), id, lx, ly),
-                            None => smooth_platform::desktop::replay_right_click(x, y),
-                        },
+                        Some(smooth_platform::fs::DesktopTarget::RecycleBin) => self.open_menu(What::Menu(Menu::RecycleBin), id, lx, ly),
+                        Some(smooth_platform::fs::DesktopTarget::ThisPc) => self.open_menu(What::Menu(Menu::FilesThisPc), id, lx, ly),
+                        Some(smooth_platform::fs::DesktopTarget::Item { path, is_dir }) => self.open_menu(What::Menu(Menu::DesktopItem(path, is_dir)), id, lx, ly),
                     }
                 } else {
                     // Unmanaged monitor: pass through to Windows Explorer's native menu.
@@ -2179,7 +2191,7 @@ impl App {
                 }
                 self.after(Tick::Drives, 500);
             }
-            Msg::Recycled(what) => self.say(tr("Moved to the Recycle Bin"), &what),
+            Msg::Recycled(what) => self.say(tr("Delete completed"), &what),
         }
     }
 
@@ -3691,7 +3703,7 @@ impl App {
         let mut news = vec![];
         for (p, seat) in self.st.accounts.iter().zip(seats) {
             for w in &p.windows {
-                let is = w.current(now);
+                let Some(is) = p.display_window(w, now) else { continue };
                 let was = self.used_up.insert((p.id.clone(), w.label.clone(), w.length), is.used);
                 if let Some(t) = was.and_then(|was| usage::turn(was, is.used)).filter(|_| seat != Showing::Hidden) {
                     news.push((p.name.clone(), t, is));
@@ -3831,7 +3843,7 @@ impl App {
         u.stage = Stage::Rest;
         match a {
             Answer::Newest(r) => (u.release, u.looked) = (Some(r), Some(util::local_now())),
-            Answer::Nothing => u.looked = Some(util::local_now()),
+            Answer::Nothing => (u.release, u.looked) = (None, Some(util::local_now())),
             Answer::Silence => {
                 if asked {
                     u.stage = Stage::Failed(tr("GitHub does not answer").into());
@@ -4099,7 +4111,7 @@ impl App {
         let (st, to) = (&self.st, &self.writer);
         let mut ok = true;
         if u.config {
-            ok &= st.cfg.text().and_then(|t| to.write(file(CONFIG), t.into_bytes(), |b| b)).is_ok();
+            ok &= st.cfg.text().and_then(|t| to.write(file(CONFIG), t.into_bytes(), Ok)).is_ok();
         }
         if u.todos {
             ok &= to.save(file(TODOS), &st.todos).is_ok();
@@ -4107,14 +4119,21 @@ impl App {
         if u.own {
             ok &= to.save(file(OWN), &st.own).is_ok();
         }
-        if u.stash {
-            ok &= serde_json::to_vec(&st.stash).is_ok_and(|b| to.write(file(STASH), b, vault::seal).is_ok());
+        let mut stash_ok = true;
+        if u.stash && !self.stash_locked {
+            let link = self.link.clone();
+            let revision = self.stash_revision;
+            stash_ok = serde_json::to_vec(&st.stash).is_ok_and(|b| to.write_then(file(STASH), b, vault::seal, move || link.send(Msg::StashSaved(revision))).is_ok());
+            ok &= stash_ok;
         }
         if u.screen {
             ok &= to.save(file(SCREEN), &st.screen).is_ok();
         }
         if u.habits {
             ok &= to.save(file(HABITS), &st.habits).is_ok();
+        }
+        if !stash_ok {
+            self.clipboard_vault_failed();
         }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
@@ -4129,12 +4148,29 @@ impl App {
             Some(CONFIG) => u.config = true,
             Some(TODOS) => u.todos = true,
             Some(OWN) => u.own = true,
-            Some(STASH) => u.stash = true,
+            Some(STASH) if !self.stash_locked => u.stash = true,
             Some(SCREEN) => u.screen = true,
             Some(HABITS) => u.habits = true,
             _ => return,
         }
+        if path.file_name().and_then(|n| n.to_str()) == Some(STASH) {
+            self.clipboard_vault_failed();
+        }
         self.after(Tick::Save, 30_000);
+    }
+    pub fn clipboard_vault_failed(&mut self) {
+        if !self.stash_save_warned {
+            self.stash_save_warned = true;
+            self.say(tr("Clipboard history unavailable"), tr("Existing history was preserved. Windows could not open or protect clipboard history."));
+        }
+    }
+    /// A newer edit can reintroduce a picture, so only the latest completed
+    /// index snapshot is a safe point to remove unreferenced encrypted files.
+    fn stash_saved(&mut self, revision: u64) {
+        if revision == self.stash_revision && !self.unsaved.stash && !self.stash_locked {
+            self.stash_save_warned = false;
+            self.delete_committed_pictures();
+        }
     }
     /// Save, and wait for the disk: the program or the computer may be gone in a moment.
     pub fn save_now(&mut self) {

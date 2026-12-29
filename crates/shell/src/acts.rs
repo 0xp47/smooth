@@ -34,7 +34,8 @@ pub struct At {
 
 /// Open an address, a file or a program, or what stands in for it. Takes a while, so call it on its own thread.
 pub fn launch(tools: &Tools, target: &str) {
-    vault::lend(target);
+    let Ok(exported) = vault::lend(target) else { return };
+    let target = exported.as_str();
     if let Some((t, words)) = Tool::of(target, std::path::Path::new(target).is_dir()) {
         // One that is gone leaves the work to Windows again.
         if let Some(p) = tools.chosen(t).filter(|p| std::path::Path::new(p).is_file()) {
@@ -805,8 +806,15 @@ impl App {
                     self.close(false);
                     let tools = self.st.cfg.tools.clone();
                     // How to select a file is different in every program, so another one shows the folder.
+                    let link = self.link.clone();
                     util::thread("open", move || {
-                        vault::lend(&p);
+                        let p = match vault::lend(&p) {
+                            Ok(path) => path,
+                            Err(_) => {
+                                link.send(jobs::Msg::StashVaultFailed);
+                                return;
+                            }
+                        };
                         match std::path::Path::new(&p).parent().and_then(|d| d.to_str()) {
                             Some(d) if tools.chosen(Tool::Files).is_some() => launch(&tools, d),
                             _ => util::reveal(&p),
@@ -1260,7 +1268,7 @@ impl App {
                 if !paths.is_empty() {
                     self.st.files.tab_mut().selected.clear();
                     let refresh = !permanent || paths.iter().any(|p| smooth_platform::fs::is_on_desktop(p));
-                    let note = Some(if permanent { tr("Deleted permanently") } else { tr("Moved to Recycle Bin") }.to_string());
+                    let note = Some(if permanent { tr("Deleted permanently") } else { tr("Delete completed") }.to_string());
                     jobs::files_op(&self.link, refresh, false, note, move || smooth_platform::fs::delete_entries(&paths, permanent).map(|()| None));
                 }
             }
@@ -1323,8 +1331,6 @@ impl App {
                 util::thread("cmd", move || smooth_platform::fs::open_cmd(&dir));
             }
             Act::FilesExplorer(path) => {
-                // Allow this explicit native Windows Explorer window through without redirecting it back to Smooth Files.
-                self.allow_explorer_until = Some(Instant::now() + Duration::from_secs(4));
                 self.expect();
                 util::thread("explorer-open", move || {
                     if std::path::Path::new(&path).is_dir() {

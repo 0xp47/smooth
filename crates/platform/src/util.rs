@@ -558,16 +558,11 @@ pub fn recycle(files: &[String]) -> bool {
         return false;
     }
     for_dialogs();
-    // An empty one ends the list.
-    let list: Vec<u16> = files.iter().flat_map(|f| f.encode_utf16().chain([0])).chain([0]).collect();
-    let flags = FOF_ALLOWUNDO | FOF_WANTNUKEWARNING;
-    let mut op = SHFILEOPSTRUCTW { wFunc: FO_DELETE, pFrom: PCWSTR(list.as_ptr()), fFlags: flags.0 as u16, ..Default::default() };
-    unsafe { SHFileOperationW(&mut op) == 0 && !op.fAnyOperationsAborted.as_bool() }
+    crate::fs::delete_entries(files, false).is_ok()
 }
 /// Not a whole drive, and nothing that would be looked for in the folder we happen to be in.
 fn can_go(file: &str) -> bool {
-    let p = Path::new(file);
-    p.is_absolute() && p.file_name().is_some()
+    smooth_core::files::is_safe_delete_path(file)
 }
 /// The dialogs of Windows want a thread of the old kind.
 fn for_dialogs() {
@@ -874,7 +869,7 @@ fn hardware_gpus() -> Vec<(String, u64)> {
             }
         }
     }
-    out.sort_by(|a, b| b.1.cmp(&a.1));
+    out.sort_by_key(|a| std::cmp::Reverse(a.1));
     out
 }
 
